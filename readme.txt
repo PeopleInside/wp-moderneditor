@@ -4,7 +4,7 @@ Tags: tinymce, classic editor, gutenberg, dark mode, wysiwyg, editor
 Requires at least: 6.0
 Tested up to: 7.1.4
 Requires PHP: 7.4
-Stable tag: 1.4.4
+Stable tag: 1.4.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -31,7 +31,7 @@ You use this software entirely at your own risk. The authors and contributors ar
 
 == Changelog ==
 
-= 1.4.4 =
+= 1.4.5 =
 * better self-update code
 
 = 1.4.3 =
