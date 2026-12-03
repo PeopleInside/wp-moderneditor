@@ -112,6 +112,7 @@ class MCE_Editor {
 		add_filter( 'tiny_mce_before_init', array( $this, 'filter_tinymce_init_settings' ), 10, 2 );
 		add_filter( 'content_save_pre', array( $this, 'normalize_links_on_save' ), 10 );
 		add_filter( 'content_save_pre', array( $this, 'normalize_video_embeds_on_save' ), 11 );
+		add_filter( 'the_content', array( $this, 'fix_image_alignment_on_output' ), 20 );
 	}
 
 	/**
@@ -447,6 +448,38 @@ class MCE_Editor {
 		$mceInit['plugins'] = implode( ',', array_filter( $merged ) );
 
 		return $mceInit;
+	}
+
+	/**
+	 * Frontend: corregge i contenuti già salvati in cui una classe alignleft/alignright
+	 * convive con un style="float: none" (che annulla l'allineamento sul sito pubblicato).
+	 */
+	public function fix_image_alignment_on_output( string $content ): string {
+		if ( false === strpos( $content, 'align' ) || false === strpos( $content, 'float' ) ) {
+			return $content;
+		}
+		return (string) preg_replace_callback(
+			'/<img\b[^>]*>/i',
+			static function ( array $m ): string {
+				$tag = $m[0];
+				if ( ! preg_match( '/\bclass\s*=\s*["\'][^"\']*\balign(left|right)\b/i', $tag, $c ) ) {
+					return $tag;
+				}
+				$side = strtolower( $c[1] );
+				return (string) preg_replace_callback(
+					'/\bstyle\s*=\s*(["\'])(.*?)\1/is',
+					static function ( array $s ) use ( $side ): string {
+						$css = preg_replace( '/(^|;)\s*float\s*:\s*[^;]*/i', '$1', $s[2] );
+						$css = trim( (string) $css, "; \t" );
+						$css = 'float: ' . $side . ( '' !== $css ? '; ' . $css : '' ) . ';';
+						return 'style=' . $s[1] . $css . $s[1];
+					},
+					$tag,
+					1
+				);
+			},
+			$content
+		);
 	}
 
 	/**

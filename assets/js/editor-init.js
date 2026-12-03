@@ -1653,6 +1653,54 @@
 				}, 200 );
 			} );
 
+			// Allinea stile inline e classe di allineamento: evita casi come class="alignleft" + style="float: none"
+			// (visibili correttamente solo nell'editor, dove il CSS usa !important, ma non sul sito pubblicato).
+			function mceNormalizeImageAlignment( root ) {
+				if ( ! root || ! root.querySelectorAll ) return;
+				var nodes = root.querySelectorAll( 'img, figure' );
+				Array.prototype.forEach.call( nodes, function ( el ) {
+					var cls = el.classList;
+					if ( ! cls ) return;
+					var st = el.style;
+					if ( cls.contains( 'alignleft' ) ) {
+						st.setProperty( 'float', 'left' );
+						st.setProperty( 'margin', '0.5em 1.5em 0.5em 0' );
+						if ( st.display === 'block' ) st.removeProperty( 'display' );
+						st.removeProperty( 'clear' );
+					} else if ( cls.contains( 'alignright' ) ) {
+						st.setProperty( 'float', 'right' );
+						st.setProperty( 'margin', '0.5em 0 0.5em 1.5em' );
+						if ( st.display === 'block' ) st.removeProperty( 'display' );
+						st.removeProperty( 'clear' );
+					} else if ( cls.contains( 'aligncenter' ) ) {
+						st.setProperty( 'float', 'none' );
+						st.setProperty( 'display', 'block' );
+						st.setProperty( 'margin-left', 'auto' );
+						st.setProperty( 'margin-right', 'auto' );
+					} else if ( cls.contains( 'alignnone' ) ) {
+						st.setProperty( 'float', 'none' );
+					}
+					if ( ! el.getAttribute( 'style' ) ) el.removeAttribute( 'style' );
+				} );
+			}
+
+			// Serializzazione (salvataggio / tab Testo): corregge il DOM clonato prima dell'output.
+			editor.on( 'PreProcess', function ( e ) {
+				mceNormalizeImageAlignment( e.node );
+			} );
+
+			// Caricamento di contenuti esistenti e modifiche dal dialogo immagine (classe scelta dall'elenco).
+			editor.on( 'SetContent', function () {
+				mceNormalizeImageAlignment( editor.getBody() );
+			} );
+			editor.on( 'ExecCommand', function ( e ) {
+				var c = ( e.command || '' ).toLowerCase();
+				if ( c === 'mceupdateimage' || c === 'mceimage' || c === 'mceinsertcontent' ) {
+					mceNormalizeImageAlignment( editor.getBody() );
+					syncTargetElement( editor );
+				}
+			} );
+
 			editor.on( 'BeforeSetContent', function ( e ) {
 				if ( e.content && typeof e.content === 'string' ) {
 					// Se il contenuto è stato escapato in entità HTML (es. inizia con &lt;p o &lt;iframe o &lt;div)
