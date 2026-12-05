@@ -56,6 +56,32 @@
 		return seconds;
 	}
 
+	/**
+	 * Parametri del player YouTube da conservare quando un URL (watch/embed/youtu.be)
+	 * viene convertito in iframe: sottotitoli, lingua, controlli, ecc.
+	 */
+	var YT_PRESERVED_PARAMS = [
+		'cc_load_policy', 'cc_lang_pref', 'hl', 'rel', 'controls', 'modestbranding',
+		'iv_load_policy', 'autoplay', 'mute', 'loop', 'playlist', 'end', 'fs',
+		'disablekb', 'playsinline', 'color'
+	];
+
+	function collectYoutubePlayerParams( u ) {
+		var out = [];
+		var qIndex = u.indexOf( '?' );
+		if ( qIndex === -1 ) return out;
+		var query = u.slice( qIndex + 1 ).split( '#' )[0];
+		query.split( '&' ).forEach( function ( pair ) {
+			var eq = pair.indexOf( '=' );
+			var key = ( eq === -1 ? pair : pair.slice( 0, eq ) ).toLowerCase();
+			var val = eq === -1 ? '' : pair.slice( eq + 1 );
+			if ( YT_PRESERVED_PARAMS.indexOf( key ) !== -1 && /^[a-zA-Z0-9_,.\-]*$/.test( val ) ) {
+				out.push( key + '=' + val );
+			}
+		} );
+		return out;
+	}
+
 	function getYoutubeInfo( url ) {
 		if ( ! url || typeof url !== 'string' ) return null;
 		var u = url.trim();
@@ -91,6 +117,7 @@
 		if ( listMatch ) {
 			params.push( 'list=' + listMatch[1] );
 		}
+		params = params.concat( collectYoutubePlayerParams( u ) );
 		if ( params.length > 0 ) {
 			embedUrl += '?' + params.join( '&' );
 		}

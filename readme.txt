@@ -4,7 +4,7 @@ Tags: tinymce, classic editor, gutenberg, dark mode, wysiwyg, editor
 Requires at least: 6.0
 Tested up to: 7.1.4
 Requires PHP: 7.4
-Stable tag: 1.4.5
+Stable tag: 1.4.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,10 @@ This software is provided "AS IS", without any warranty. While it has been teste
 You use this software entirely at your own risk. The authors and contributors are not liable for any damages, data loss, or unexpected behavior resulting from its use, modification, or distribution. Always review and test the code independently before deploying it in critical or production environments.
 
 == Changelog ==
+
+= 1.4.6 =
+* Fix: gli embed YouTube ora conservano i parametri del player (cc_load_policy, cc_lang_pref, hl, rel, ecc.), quindi i sottotitoli in italiano restano attivi.
+* Nuovo: sul front-end, per gli iframe YouTube con cc_lang_pref, se il video non ha i sottotitoli nella lingua richiesta viene attivata la traduzione automatica di YouTube (funzione sperimentale, disattivabile con il filtro mce_youtube_caption_translation).
 
 = 1.4.5 =
 * better self-update code
