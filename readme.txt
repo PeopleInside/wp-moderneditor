@@ -31,6 +31,12 @@ You use this software entirely at your own risk. The authors and contributors ar
 
 == Changelog ==
 
+= 1.4.7 =
+* Fix: automatic translation of YouTube captions on the front end stopped working. The script threw "player.loadModule is not a function", which also prevented reading the available tracks, and then "player.setOption is not a function".
+* Fix: loadModule and getOption are now called separately, so a missing method no longer blocks the others.
+* Fix: if YouTube no longer exposes a player method (e.g. setOption), the command is now sent directly to the iframe via postMessage.
+* Improvement: with ?mceytdebug=1, the console now lists the methods and modules the player actually exposes, to make troubleshooting easier.
+
 = 1.4.6 =
 * Fix: gli embed YouTube ora conservano i parametri del player (cc_load_policy, cc_lang_pref, hl, rel, ecc.), quindi i sottotitoli in italiano restano attivi.
 * Nuovo: sul front-end, per gli iframe YouTube con cc_lang_pref, se il video non ha i sottotitoli nella lingua richiesta viene attivata la traduzione automatica di YouTube (funzione sperimentale, disattivabile con il filtro mce_youtube_caption_translation).
