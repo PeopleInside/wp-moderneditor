@@ -59,6 +59,26 @@
 		document.head.appendChild( s );
 	}
 
+	// Esegue un comando del player: usa il metodo se YouTube lo espone,
+	// altrimenti lo invia all'iframe con postMessage (stesso canale del player).
+	function command( player, func, args ) {
+		try {
+			if ( typeof player[ func ] === 'function' ) {
+				return player[ func ].apply( player, args );
+			}
+			var frame = typeof player.getIframe === 'function' ? player.getIframe() : null;
+			if ( frame && frame.contentWindow ) {
+				log( 'via postMessage:', func, args );
+				frame.contentWindow.postMessage( JSON.stringify( { event: 'command', func: func, args: args } ), '*' );
+			} else {
+				log( 'comando non eseguibile:', func );
+			}
+		} catch ( e ) {
+			log( 'errore comando', func, e );
+		}
+		return undefined;
+	}
+
 	function currentTranslation( player ) {
 		try {
 			var t = player.getOption( 'captions', 'track' );
@@ -76,9 +96,44 @@
 		ctx.tries++;
 
 		var list = null;
+
+		if ( ! ctx.logged ) {
+			ctx.logged = true;
+			var methods = {};
+			[ 'loadModule', 'getOption', 'setOption', 'getOptions', 'getIframe' ].forEach( function ( n ) {
+				methods[ n ] = typeof player[ n ];
+			} );
+			log( 'metodi disponibili sul player:', methods );
+			try {
+				if ( typeof player.getOptions === 'function' ) {
+					log( 'moduli esposti:', player.getOptions() );
+				}
+			} catch ( e ) {}
+		}
+
+		// loadModule e getOption vanno chiamati separatamente: se YouTube non
+		// espone più loadModule, getOption deve comunque essere provato.
 		try {
-			player.loadModule( 'captions' );
-			list = player.getOption( 'captions', 'tracklist' );
+			if ( typeof player.loadModule === 'function' ) {
+				player.loadModule( 'captions' );
+			} else if ( typeof player.getIframe === 'function' ) {
+				var frame = player.getIframe();
+				if ( frame && frame.contentWindow ) {
+					frame.contentWindow.postMessage(
+						JSON.stringify( { event: 'command', func: 'loadModule', args: [ 'captions' ] } ),
+						'*'
+					);
+				}
+			}
+		} catch ( e ) {
+			log( 'errore loadModule', e );
+		}
+		try {
+			if ( typeof player.getOption === 'function' ) {
+				list = player.getOption( 'captions', 'tracklist' );
+			} else {
+				log( 'getOption non disponibile: YouTube non espone più il modulo captions in questo player' );
+			}
 		} catch ( e ) {
 			log( 'errore getOption', e );
 		}
@@ -96,7 +151,7 @@
 		}
 		if ( native ) {
 			log( 'traccia nativa trovata', native.languageCode );
-			player.setOption( 'captions', 'track', { languageCode: native.languageCode } );
+			command( player, 'setOption', [ 'captions', 'track', { languageCode: native.languageCode } ] );
 			ctx.done = true;
 			return;
 		}
@@ -116,7 +171,7 @@
 		ctx.done = true;
 		var base = list[ 0 ];
 		log( 'traduzione automatica', base.languageCode, '->', target );
-		player.setOption( 'captions', 'track', { languageCode: base.languageCode, translationLanguage: target } );
+		command( player, 'setOption', [ 'captions', 'track', { languageCode: base.languageCode, translationLanguage: target } ] );
 
 		// Verifica e, se serve, alternative (le forme accettate non sono documentate).
 		window.setTimeout( function () {
@@ -125,8 +180,8 @@
 				return;
 			}
 			log( 'tentativo alternativo' );
-			try { player.setOption( 'captions', 'track', { translationLanguage: ctx.lang } ); } catch ( e ) {}
-			try { player.setOption( 'captions', 'translationLanguage', ctx.lang ); } catch ( e ) {}
+			command( player, 'setOption', [ 'captions', 'track', { translationLanguage: ctx.lang } ] );
+			command( player, 'setOption', [ 'captions', 'translationLanguage', ctx.lang ] );
 		}, 1500 );
 	}
 
