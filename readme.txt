@@ -4,7 +4,7 @@ Tags: tinymce, classic editor, gutenberg, dark mode, wysiwyg, editor
 Requires at least: 6.0
 Tested up to: 7.1.4
 Requires PHP: 7.4
-Stable tag: 1.4.6
+Stable tag: 1.4.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,9 @@ This software is provided "AS IS", without any warranty. While it has been teste
 You use this software entirely at your own risk. The authors and contributors are not liable for any damages, data loss, or unexpected behavior resulting from its use, modification, or distribution. Always review and test the code independently before deploying it in critical or production environments.
 
 == Changelog ==
+
+= 1.4.8 =
+* Fix: corrected the plugin version number (header, MCE_PLUGIN_VERSION and Stable tag) that was still 1.4.6 in the 1.4.7 package, which made automatic updates fail with "installed version did not change". Includes all 1.4.7 changes.
 
 = 1.4.7 =
 * Fix: automatic translation of YouTube captions on the front end stopped working. The script threw "player.loadModule is not a function", which also prevented reading the available tracks, and then "player.setOption is not a function".
