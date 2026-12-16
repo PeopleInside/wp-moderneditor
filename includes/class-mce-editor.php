@@ -106,6 +106,7 @@ class MCE_Editor {
 		// Priorità alta (100) per essere certi di girare DOPO eventuali enqueue di temi/plugin.
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_modern_tinymce' ), 100 );
 		add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_modern_tinymce' ), 100 );
+		add_action( 'enqueue_block_assets', array( $this, 'enqueue_block_canvas_styles' ), 100 );
 
 		add_filter( 'wp_default_editor', array( $this, 'filter_default_editor' ), 10, 1 );
 		add_filter( 'wp_editor_settings', array( $this, 'filter_editor_settings' ), 10, 2 );
@@ -137,7 +138,7 @@ class MCE_Editor {
 			return $do_concat;
 		}
 
-		if ( in_array( $handle, array( 'editor', 'wp-tinymce' ), true ) ) {
+		if ( in_array( $handle, array( 'editor', 'wp-tinymce', 'wp-tinymce-root', 'wp-tinymce-lists' ), true ) ) {
 			return false;
 		}
 
@@ -159,7 +160,7 @@ class MCE_Editor {
 
 		$noop_src = MCE_PLUGIN_URL . 'assets/js/noop.js';
 
-		foreach ( array( 'editor', 'wp-tinymce' ) as $handle ) {
+		foreach ( array( 'editor', 'wp-tinymce', 'wp-tinymce-root', 'wp-tinymce-lists' ) as $handle ) {
 			if ( isset( $scripts->registered[ $handle ] ) ) {
 				$scripts->registered[ $handle ]->src  = $noop_src;
 				$scripts->registered[ $handle ]->deps = array();
@@ -259,10 +260,18 @@ class MCE_Editor {
 			'after'
 		);
 
+		$init_deps = array( 'mce-modern-tinymce' );
+		if ( wp_script_is( 'wp-editor', 'enqueued' ) ) {
+			$init_deps[] = 'wp-editor';
+		}
+		if ( wp_script_is( 'editor', 'enqueued' ) ) {
+			$init_deps[] = 'editor';
+		}
+
 		wp_enqueue_script(
 			'mce-modern-tinymce-init',
 			MCE_PLUGIN_URL . 'assets/js/editor-init.js',
-			array( 'mce-modern-tinymce' ),
+			$init_deps,
 			MCE_PLUGIN_VERSION,
 			true
 		);
@@ -297,6 +306,23 @@ class MCE_Editor {
 				'languageUrl'           => $language_url,
 				'enableImageAlignment'  => (bool) ( $settings['enable_image_alignment'] ?? true ),
 			)
+		);
+	}
+
+	/**
+	 * Carica editor-admin.css anche dentro l'iframe canvas di Gutenberg (WP 6.x+),
+	 * così i badge visivi delle ancore sono visibili nel blocco Classico inline.
+	 */
+	public function enqueue_block_canvas_styles(): void {
+		if ( ! is_admin() || ! $this->should_load_modern_editor() ) {
+			return;
+		}
+
+		wp_enqueue_style(
+			'mce-modern-tinymce-admin',
+			MCE_PLUGIN_URL . 'assets/css/editor-admin.css',
+			array(),
+			MCE_PLUGIN_VERSION
 		);
 	}
 
@@ -431,7 +457,7 @@ class MCE_Editor {
 		$mceInit['media_live_embeds']           = true;
 		$mceInit['convert_urls']                = false;
 		$mceInit['relative_urls']               = false;
-		$mceInit['extended_valid_elements']     = 'iframe[src|title|width|height|allowfullscreen|frameborder|style|class|id|loading|referrerpolicy],p[style|class|id|align],span[style|class|id],img[*],figure[*],figcaption[*]';
+		$mceInit['extended_valid_elements']     = 'iframe[src|title|width|height|allowfullscreen|frameborder|style|class|id|loading|referrerpolicy],p[style|class|id|align],+span[style|class|id],img[*],figure[*],figcaption[*],+a[id|name|href|target|rel|title|class|style]';
 		$mceInit['image_advtab']                = true;
 		$mceInit['image_caption']               = true;
 		$mceInit['add_unload_trigger']         = false;
