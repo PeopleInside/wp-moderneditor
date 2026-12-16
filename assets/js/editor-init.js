@@ -363,6 +363,41 @@
 		'wptextpattern', 'tabfocus', 'hr', 'paste', 'contextmenu', 'spellchecker'
 	];
 
+	// Registra il plugin 'anchor' localmente se non presente nel bundle vendor (evita 404 su TinyMCE 7/8 locale)
+	if (
+		typeof tinymce !== 'undefined' &&
+		tinymce.PluginManager &&
+		settings.editorBaseUrl &&
+		settings.editorBaseUrl.indexOf( '/assets/vendor/tinymce/' ) !== -1 &&
+		typeof tinymce.PluginManager.get === 'function' &&
+		! tinymce.PluginManager.get( 'anchor' )
+	) {
+		try {
+			tinymce.PluginManager.add( 'anchor', function ( ed ) {
+				var it = settings.isItalian !== undefined ? !! settings.isItalian : ( ( document.documentElement.lang || navigator.language || '' ).toLowerCase().indexOf( 'it' ) === 0 );
+				if ( ed.ui && ed.ui.registry ) {
+					ed.ui.registry.addButton( 'anchor', {
+						icon: 'bookmark',
+						tooltip: it ? 'Inserisci / modifica ancora' : 'Insert / edit anchor',
+						onAction: function () {
+							openAnchorManager( ed, { tab: 'create' } );
+						}
+					} );
+					ed.ui.registry.addMenuItem( 'anchor', {
+						text: it ? 'Ancora...' : 'Anchor...',
+						icon: 'bookmark',
+						onAction: function () {
+							openAnchorManager( ed, { tab: 'create' } );
+						}
+					} );
+				}
+				ed.addCommand( 'mceAnchor', function () {
+					openAnchorManager( ed, { tab: 'create' } );
+				} );
+			} );
+		} catch ( errAnchorPlugin ) {}
+	}
+
 	/**
 	 * Gestione e memorizzazione persistente dell'ultima preferenza per il vincolo
 	 * delle proporzioni (icona lucchetto) nei dialog di inserimento/modifica Media e Immagini di TinyMCE.
@@ -510,7 +545,7 @@
 			form.addEventListener( 'submit', onSaveOrSubmit, true );
 		}
 
-		var submitButtons = document.querySelectorAll( '#publish, #save-post, #post-preview, input[name="save"], input[name="publish"], button[type="submit"], input[type="submit"], .editor-post-publish-button, .editor-post-save-draft' );
+		var submitButtons = document.querySelectorAll( '#publish, #save-post, #post-preview, input[name="save"], input[name="publish"], button[type="submit"], input[type="submit"], .editor-post-publish-button, .editor-post-save-draft, .editor-post-preview, .editor-preview-dropdown__toggle' );
 		Array.prototype.forEach.call( submitButtons, function ( btn ) {
 			if ( btn.dataset.mceSaveGuarded !== '1' ) {
 				btn.dataset.mceSaveGuarded = '1';
@@ -562,7 +597,11 @@
 		config.license_key = 'gpl';
 		config.theme = 'silver';
 		config.skin = theme.skin;
-		config.content_css = theme.content_css;
+		if ( userConfig.inline && userConfig.content_css === false ) {
+			config.content_css = false;
+		} else {
+			config.content_css = theme.content_css;
+		}
 		config.language = settings.language || 'en';
 		if ( settings.languageUrl ) {
 			config.language_url = settings.languageUrl;
@@ -582,7 +621,8 @@
 		config.end_container_on_empty_block = true;
 		config.pad_empty_with_br = true;
 		config.media_live_embeds = true;
-		config.extended_valid_elements = 'iframe[*],video[*],audio[*],source[*],track[*],p[style|class|id|align],span[style|class|id],img[*],figure[*],figcaption[*]';
+		config.allow_html_in_named_anchor = true;
+		config.extended_valid_elements = 'iframe[*],video[*],audio[*],source[*],track[*],p[style|class|id|align],+span[style|class|id],img[*],figure[*],figcaption[*],+a[id|name|href|target|rel|title|class|style]';
 		config.custom_elements = '~iframe';
 
 		config.media_url_resolver = function ( data, resolve ) {
@@ -715,9 +755,9 @@
 			config.menubar = ( typeof userConfig.menubar === 'string' && userConfig.menubar ) ? userConfig.menubar : 'file edit view insert format tools table';
 			config.menu = {
 				file: { title: 'File', items: 'newdocument restoredraft | preview | print' },
-				edit: { title: 'Edit', items: 'undo redo | cut copy paste pastetext | selectall | searchreplace' },
+				edit: { title: 'Edit', items: 'undo redo | cut copy paste pastetext | selectall | searchreplace find_anchors' },
 				view: { title: 'View', items: 'code | visualaid visualchars visualblocks | preview fullscreen' },
-				insert: { title: 'Insert', items: 'wp_add_media | image media link link_anchor anchor | table | charmap emoticons | hr insertdatetime' },
+				insert: { title: 'Insert', items: 'wp_add_media | image media link link_anchor anchor find_anchors | table | charmap emoticons | hr insertdatetime' },
 				format: { title: 'Format', items: 'bold italic underline strikethrough superscript subscript codeformat | blocks fontfamily fontsize align lineheight | forecolor backcolor | removeformat' },
 				tools: { title: 'Tools', items: 'code wordcount' },
 				table: { title: 'Table', items: 'inserttable | cell row column | tableprops deletetable' }
@@ -736,6 +776,9 @@
 		} else {
 			config.toolbar = rawToolbar;
 		}
+		if ( typeof config.toolbar === 'string' && config.toolbar.trim() && config.toolbar.indexOf( 'link_anchor' ) === -1 ) {
+			config.toolbar += ' | link_anchor';
+		}
 		config.toolbar_mode = 'wrap';
 		config.branding = false;
 		config.promotion = false;
@@ -743,6 +786,8 @@
 		config.convert_urls = false;
 		config.link_default_protocol = 'https';
 		config.link_assume_external_targets = 'https';
+
+		var isDarkContentTheme = theme.skin === 'oxide-dark';
 
 		config.content_style =
 			'.wp-embed-preview-block { margin: 1em 0; border: 1px dashed currentColor; opacity: 0.85; border-radius: 4px; padding: 4px; overflow: hidden; } ' +
@@ -757,8 +802,7 @@
 			'.mce-preview-object.alignleft, iframe.alignleft { float: left !important; margin: 0.5em 1.5em 0.5em 0 !important; } ' +
 			'.mce-preview-object.alignright, iframe.alignright { float: right !important; margin: 0.5em 0 0.5em 1.5em !important; } ' +
 			'.mce-preview-object.aligncenter, iframe.aligncenter { display: block !important; margin-left: auto !important; margin-right: auto !important; clear: both !important; } ' +
-			'.mce-item-anchor, a.mce-item-anchor, a[id]:not([href]), a[name]:not([href]), span.mce-item-anchor { display: inline-block !important; background-color: rgba(255, 215, 0, 0.4) !important; border: 1px dashed #d97706 !important; border-radius: 3px !important; padding: 0 4px !important; margin: 0 2px !important; vertical-align: baseline !important; min-width: 14px; min-height: 14px; } ' +
-			'.mce-item-anchor:empty::before, a.mce-item-anchor:empty::before, a[id]:not([href]):empty::before, a[name]:not([href]):empty::before, span.mce-item-anchor:empty::before { content: "⚓" !important; font-size: 13px !important; line-height: 1 !important; color: #92400e !important; display: inline-block !important; }';
+			buildAnchorVisualCss( isDarkContentTheme, false );
 
 		config.plugins = sanitizePlugins( userConfig.plugins );
 
@@ -768,7 +812,7 @@
 			} );
 		}
 
-		if ( ! config.height && ! config.auto_focus ) {
+		if ( ! config.inline && ! config.height && ! config.auto_focus ) {
 			config.height = editorHeight;
 		}
 
@@ -905,6 +949,157 @@
 		}
 	}
 
+	function buildAnchorVisualCss( isDark, forInlineScope ) {
+		var anchorBadgeBg = isDark ? 'rgba(245, 158, 11, 0.22)' : '#fef3c7';
+		var anchorBadgeText = isDark ? '#fcd34d' : '#92400e';
+		var anchorBadgeBorder = isDark ? '#f59e0b' : '#d97706';
+		var anchorBlockOutline = isDark ? 'rgba(245, 158, 11, 0.5)' : 'rgba(217, 119, 6, 0.45)';
+		var anchorFlashBg = isDark ? 'rgba(245, 158, 11, 0.28)' : 'rgba(254, 243, 199, 0.9)';
+		var scopes = forInlineScope
+			? [ '.mce-content-body:not(.mce-hide-anchor-badges)', '.wp-block-freeform:not(.mce-hide-anchor-badges)' ]
+			: [ 'body:not(.mce-hide-anchor-badges)' ];
+		var anchorExcluded = ':not([id="tinymce"]):not([id="mce-content-body"]):not([id^="mce"]):not([id^="wp-"]):not([id^="editor-"]):not([id^="block-"]):not([data-mce-bogus]):not([data-mce-fragment]):not([data-block])';
+
+		var boxSelectors = [];
+		var idBeforeSelectors = [];
+		var idEmptyBeforeSelectors = [];
+		var nameBeforeSelectors = [];
+		var blockOutlineSelectors = [];
+		var blockAfterSelectors = [];
+		var hashLinkSelectors = [];
+
+		scopes.forEach( function ( scope ) {
+			boxSelectors.push(
+				scope + ' .mce-item-anchor',
+				scope + ' a.mce-item-anchor',
+				scope + ' a[id]:not([href])',
+				scope + ' a[id][href=""]',
+				scope + ' a[name]:not([href])',
+				scope + ' a[name][href=""]',
+				scope + ' span.mce-item-anchor'
+			);
+			idBeforeSelectors.push(
+				scope + ' a.mce-item-anchor[id]::before',
+				scope + ' a[id]:not([href])::before',
+				scope + ' a[id][href=""]::before',
+				scope + ' span.mce-item-anchor[id]::before',
+				scope + ' span[id]' + anchorExcluded + '::before'
+			);
+			idEmptyBeforeSelectors.push(
+				scope + ' a.mce-item-anchor[id]:empty::before',
+				scope + ' a[id]:not([href]):empty::before',
+				scope + ' a[id][href=""]:empty::before',
+				scope + ' span.mce-item-anchor[id]:empty::before',
+				scope + ' span[id]' + anchorExcluded + ':empty::before'
+			);
+			nameBeforeSelectors.push(
+				scope + ' a.mce-item-anchor:not([id])[name]::before',
+				scope + ' a[name]:not([id]):not([href])::before',
+				scope + ' a[name]:not([id])[href=""]::before'
+			);
+			blockOutlineSelectors.push(
+				scope + ' [id]:not(a):not(span)' + anchorExcluded
+			);
+			blockAfterSelectors.push(
+				scope + ' [id]:not(a):not(span):not(img):not(br):not(hr):not(input):not(svg):not(iframe)' + anchorExcluded + '::after'
+			);
+			hashLinkSelectors.push( scope + ' a[href^="#"]' );
+		} );
+
+		var flashScopes = forInlineScope
+			? '.mce-content-body .mce-anchor-flash, .wp-block-freeform .mce-anchor-flash'
+			: '.mce-anchor-flash';
+
+		return (
+			boxSelectors.join( ', ' ) + ' { display: inline-block !important; background-color: ' + anchorBadgeBg + ' !important; border: 1px dashed ' + anchorBadgeBorder + ' !important; border-radius: 4px !important; padding: 1px 6px !important; margin: 0 3px !important; vertical-align: baseline !important; min-width: 18px; min-height: 16px; cursor: pointer !important; text-decoration: none !important; } ' +
+			idBeforeSelectors.join( ', ' ) + ' { content: "⚓ #" attr(id) !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important; font-size: 11px !important; font-weight: 700 !important; line-height: 1.35 !important; color: ' + anchorBadgeText + ' !important; background-color: ' + anchorBadgeBg + ' !important; border-radius: 3px !important; padding: 0 4px !important; margin-right: 4px !important; display: inline-block !important; vertical-align: middle !important; user-select: none !important; letter-spacing: 0.01em !important; } ' +
+			idEmptyBeforeSelectors.join( ', ' ) + ' { margin-right: 0 !important; } ' +
+			nameBeforeSelectors.join( ', ' ) + ' { content: "⚓ #" attr(name) !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important; font-size: 11px !important; font-weight: 700 !important; line-height: 1.35 !important; color: ' + anchorBadgeText + ' !important; background-color: ' + anchorBadgeBg + ' !important; border-radius: 3px !important; padding: 0 4px !important; margin-right: 4px !important; display: inline-block !important; vertical-align: middle !important; user-select: none !important; } ' +
+			blockOutlineSelectors.join( ', ' ) + ' { outline: 1px dashed ' + anchorBlockOutline + ' !important; outline-offset: 2px !important; } ' +
+			blockAfterSelectors.join( ', ' ) + ' { content: "⚓ #" attr(id) !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important; font-size: 11px !important; font-weight: 700 !important; line-height: 1.35 !important; color: ' + anchorBadgeText + ' !important; background-color: ' + anchorBadgeBg + ' !important; border: 1px dashed ' + anchorBadgeBorder + ' !important; border-radius: 4px !important; padding: 1px 6px !important; margin-left: 6px !important; display: inline-block !important; vertical-align: middle !important; user-select: none !important; } ' +
+			hashLinkSelectors.join( ', ' ) + ' { border-bottom: 1px dotted currentColor; } ' +
+			'@keyframes mceAnchorFlash { 0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); } 25%, 70% { box-shadow: 0 0 0 5px rgba(245, 158, 11, 0.55); } } ' +
+			flashScopes + ' { outline: 2px solid #f59e0b !important; outline-offset: 3px !important; background-color: ' + anchorFlashBg + ' !important; border-radius: 4px !important; animation: mceAnchorFlash 0.9s ease-in-out 3 !important; }'
+		);
+	}
+
+	function ensureInlineAnchorStyles( editor ) {
+		if ( ! editor || typeof editor.getDoc !== 'function' ) {
+			return;
+		}
+		var doc = null;
+		try {
+			doc = editor.getDoc();
+		} catch ( errDoc ) {}
+		if ( ! doc || ! doc.head ) {
+			return;
+		}
+		var isDark = resolveTheme().skin === 'oxide-dark';
+		var styleEl = doc.getElementById( 'mce-inline-anchor-styles' );
+		if ( ! styleEl ) {
+			styleEl = doc.createElement( 'style' );
+			styleEl.id = 'mce-inline-anchor-styles';
+			styleEl.type = 'text/css';
+			doc.head.appendChild( styleEl );
+		}
+		var css = buildAnchorVisualCss( isDark, !! editor.inline );
+		if ( styleEl.textContent !== css ) {
+			styleEl.textContent = css;
+		}
+	}
+
+	var MCE_ANCHOR_BADGES_STORAGE_KEY = 'mce_show_anchor_badges';
+
+	function getShowAnchorBadgesPref() {
+		try {
+			return localStorage.getItem( MCE_ANCHOR_BADGES_STORAGE_KEY ) !== 'false';
+		} catch ( e ) {
+			return true;
+		}
+	}
+
+	function setShowAnchorBadgesPref( visible ) {
+		try {
+			localStorage.setItem( MCE_ANCHOR_BADGES_STORAGE_KEY, visible ? 'true' : 'false' );
+		} catch ( e ) {}
+	}
+
+	function applyAnchorBadgesVisibility( editor ) {
+		if ( ! editor || typeof editor.getBody !== 'function' ) {
+			return;
+		}
+		var body = editor.getBody();
+		if ( ! body || ! body.classList ) {
+			return;
+		}
+		if ( getShowAnchorBadgesPref() ) {
+			body.classList.remove( 'mce-hide-anchor-badges' );
+		} else {
+			body.classList.add( 'mce-hide-anchor-badges' );
+		}
+	}
+
+	function mceCleanTransientAnchorClasses( root ) {
+		if ( ! root ) {
+			return;
+		}
+		var cleanNode = function ( el ) {
+			if ( ! el || ! el.classList ) {
+				return;
+			}
+			el.classList.remove( 'mce-anchor-flash' );
+			el.classList.remove( 'mce-hide-anchor-badges' );
+			if ( typeof el.getAttribute === 'function' && el.getAttribute( 'class' ) === '' ) {
+				el.removeAttribute( 'class' );
+			}
+		};
+		cleanNode( root );
+		if ( typeof root.querySelectorAll === 'function' ) {
+			var list = root.querySelectorAll( '.mce-anchor-flash, .mce-hide-anchor-badges' );
+			Array.prototype.forEach.call( list, cleanNode );
+		}
+	}
+
 	function isValidAnchorId( id, el ) {
 		if ( ! id || typeof id !== 'string' ) {
 			return false;
@@ -917,10 +1112,16 @@
 		if ( trimmed === 'tinymce' || trimmed === 'mce-content-body' ) {
 			return false;
 		}
-		if ( /^mce[-_]/i.test( trimmed ) || /^wp[-_]/i.test( trimmed ) ) {
+		if ( /^mce[-_]/i.test( trimmed ) || /^wp[-_]/i.test( trimmed ) || /^editor[-_]/i.test( trimmed ) || /^block[-_]/i.test( trimmed ) ) {
 			return false;
 		}
 		if ( el ) {
+			if ( el.getAttribute && ( el.getAttribute( 'data-mce-bogus' ) || ( el.closest && el.closest( '[data-mce-bogus]' ) ) ) ) {
+				return false;
+			}
+			if ( el.hasAttribute && ( el.hasAttribute( 'data-block' ) || el.hasAttribute( 'data-type' ) ) ) {
+				return false;
+			}
 			var tagName = el.tagName ? el.tagName.toLowerCase() : '';
 			if ( tagName === 'body' || tagName === 'html' || tagName === 'script' || tagName === 'style' || tagName === 'link' || tagName === 'iframe' ) {
 				return false;
@@ -929,127 +1130,1438 @@
 		return true;
 	}
 
-	function openLinkAnchorDialog( editor ) {
-		var isIt = settings.isItalian !== undefined ? !! settings.isItalian : ( ( document.documentElement.lang || navigator.language || '' ).toLowerCase().indexOf( 'it' ) === 0 );
-		var doc = editor.getDoc();
-		var anchors = [];
-		if ( doc ) {
-			var elements = doc.querySelectorAll( '[id], a[name], .mce-item-anchor' );
-			Array.prototype.forEach.call( elements, function ( el ) {
-				var id = el.getAttribute( 'id' ) || el.getAttribute( 'name' );
-				if ( isValidAnchorId( id, el ) && anchors.indexOf( id.trim() ) === -1 ) {
-					anchors.push( id.trim() );
-				}
-			} );
+	function normalizeAnchorIdValue( raw ) {
+		if ( typeof raw !== 'string' ) {
+			return '';
 		}
+		var cleaned = raw.trim().replace( /^#+/, '' ).trim();
+		cleaned = cleaned.replace( /\s+/g, '-' );
+		return cleaned;
+	}
 
-		var currentNode = editor.selection.getNode();
-		var existingLinkNode = editor.dom.getParent( currentNode, 'a, .mce-item-anchor' );
-
-		var existingHref = '';
-		var selectedText = '';
-
-		if ( existingLinkNode ) {
-			existingHref = existingLinkNode.getAttribute( 'href' ) || '';
-			if ( ! existingHref && ( existingLinkNode.getAttribute( 'id' ) || existingLinkNode.getAttribute( 'name' ) ) ) {
-				existingHref = '#' + ( existingLinkNode.getAttribute( 'id' ) || existingLinkNode.getAttribute( 'name' ) );
+	function notifyAnchorEditorChanged( editor ) {
+		if ( ! editor ) {
+			return;
+		}
+		try {
+			if ( typeof editor.nodeChanged === 'function' ) {
+				editor.nodeChanged();
 			}
-			selectedText = existingLinkNode.innerText || existingLinkNode.textContent || '';
-		} else {
-			selectedText = editor.selection.getContent( { format: 'text' } ) || '';
+			if ( typeof editor.setDirty === 'function' ) {
+				editor.setDirty( true );
+			}
+			if ( typeof editor.dispatch === 'function' ) {
+				editor.dispatch( 'change' );
+			} else if ( typeof editor.fire === 'function' ) {
+				editor.fire( 'change' );
+			}
+		} catch ( err ) {}
+		syncTargetElement( editor );
+	}
+
+	function getAnchorContextText( el ) {
+		if ( ! el ) {
+			return '';
+		}
+		var cleanStr = function ( s ) {
+			return ( s || '' ).replace( /\u00a0/g, ' ' ).replace( /\s+/g, ' ' ).trim();
+		};
+		var ownText = cleanStr( el.textContent );
+		if ( ownText ) {
+			return ownText.length > 80 ? ownText.slice( 0, 77 ) + '...' : ownText;
+		}
+		// Ancora vuota: cerca il testo del blocco genitore o dei fratelli vicini
+		var sibling = el.nextSibling;
+		while ( sibling ) {
+			var sibText = cleanStr( sibling.textContent );
+			if ( sibText ) {
+				return '→ ' + ( sibText.length > 75 ? sibText.slice( 0, 72 ) + '...' : sibText );
+			}
+			sibling = sibling.nextSibling;
+		}
+		var parent = el.parentElement;
+		if ( parent ) {
+			var parentText = cleanStr( parent.textContent );
+			if ( parentText ) {
+				return '→ ' + ( parentText.length > 75 ? parentText.slice( 0, 72 ) + '...' : parentText );
+			}
+			var nextEl = parent.nextElementSibling;
+			if ( nextEl ) {
+				var nextBlockText = cleanStr( nextEl.textContent );
+				if ( nextBlockText ) {
+					return '→ ' + ( nextBlockText.length > 75 ? nextBlockText.slice( 0, 72 ) + '...' : nextBlockText );
+				}
+			}
+		}
+		return '';
+	}
+
+	function collectDocumentAnchors( editor ) {
+		var root = editor && typeof editor.getBody === 'function' ? editor.getBody() : null;
+		var anchors = [];
+		var linkCountById = {};
+		var idOccurrences = {};
+
+		if ( ! root || typeof root.querySelectorAll !== 'function' ) {
+			return { anchors: anchors, linkCountById: linkCountById };
 		}
 
-		var items = [
-			{ text: isIt ? '-- Seleziona un\'ancora presente nel documento --' : '-- Select an anchor present in document --', value: '' }
-		];
-		var foundInSelect = false;
-		anchors.forEach( function ( a ) {
-			var val = '#' + a;
-			items.push( { text: val, value: val } );
-			if ( existingHref && existingHref === val ) {
-				foundInSelect = true;
+		// Conta tutti i link interni #id nel documento
+		var internalLinks = root.querySelectorAll( 'a[href^="#"]' );
+		Array.prototype.forEach.call( internalLinks, function ( linkEl ) {
+			var href = ( linkEl.getAttribute( 'href' ) || '' ).trim();
+			if ( href.length > 1 ) {
+				var targetId = href.substring( 1 );
+				linkCountById[ targetId ] = ( linkCountById[ targetId ] || 0 ) + 1;
 			}
 		} );
 
-		var initSelectedAnchor = foundInSelect ? existingHref : '';
-		var initCustomAnchor = foundInSelect ? '' : existingHref;
+		var candidates = root.querySelectorAll( '[id], a[name], .mce-item-anchor' );
+		Array.prototype.forEach.call( candidates, function ( el ) {
+			var rawId = el.getAttribute( 'id' );
+			var rawName = el.getAttribute( 'name' );
+			var id = ( rawId || rawName || '' ).trim();
+			if ( ! isValidAnchorId( id, el ) ) {
+				return;
+			}
 
-		var dialogSpec = {
-			title: existingLinkNode ?
-				( isIt ? 'Modifica Link ad Ancora' : 'Edit Anchor Link' ) :
-				( isIt ? 'Inserisci Link ad Ancora' : 'Insert Anchor Link' ),
-			body: {
-				type: 'panel',
-				items: [
-					{
-						type: 'selectbox',
-						name: 'selectedAnchor',
-						label: isIt ? 'Ancore trovate nel documento:' : 'Anchors found in document:',
-						items: items
-					},
-					{
-						type: 'input',
-						name: 'customAnchor',
-						label: isIt ? 'Oppure digita nome o ID dell\'ancora (es. sezione1 o #sezione1):' : 'Or type anchor name or ID (e.g. section1 or #section1):'
-					},
-					{
-						type: 'input',
-						name: 'displayText',
-						label: isIt ? 'Testo del link (opzionale, lascia vuoto per ancoraggio semplice):' : 'Link text (optional, leave empty for plain anchor):'
+			var tagName = el.tagName ? el.tagName.toLowerCase() : '';
+			var hrefAttr = el.getAttribute( 'href' );
+			var hasHref = tagName === 'a' && hrefAttr !== null && hrefAttr !== '';
+			var ownText = ( el.textContent || '' ).replace( /\u00a0/g, ' ' ).trim();
+			var isEmptyAnchor = ( tagName === 'a' || tagName === 'span' ) && ownText === '';
+
+			idOccurrences[ id ] = ( idOccurrences[ id ] || 0 ) + 1;
+
+			anchors.push( {
+				el: el,
+				id: id,
+				hasIdAttr: !! rawId,
+				hasNameAttr: !! rawName,
+				tagName: tagName,
+				hasHref: hasHref,
+				href: hrefAttr || '',
+				isEmptyAnchor: isEmptyAnchor,
+				previewText: getAnchorContextText( el ),
+				incomingLinksCount: linkCountById[ id ] || 0,
+				isDuplicate: false
+			} );
+		} );
+
+		anchors.forEach( function ( item ) {
+			if ( idOccurrences[ item.id ] > 1 ) {
+				item.isDuplicate = true;
+			}
+		} );
+
+		return { anchors: anchors, linkCountById: linkCountById };
+	}
+
+	function previewAnchorInEditor( editor, el ) {
+		if ( ! editor || ! el ) {
+			return false;
+		}
+		var root = typeof editor.getBody === 'function' ? editor.getBody() : null;
+		if ( root ) {
+			var prevFlashes = root.querySelectorAll( '.mce-anchor-flash' );
+			Array.prototype.forEach.call( prevFlashes, function ( node ) {
+				node.classList.remove( 'mce-anchor-flash' );
+			} );
+		}
+
+		// Assicura visibilità anche del contenitore/iframe dell'editor senza rubare il focus al modal aperto
+		try {
+			if ( ! editor.inline && typeof editor.getContainer === 'function' ) {
+				var container = editor.getContainer();
+				if ( container && typeof container.getBoundingClientRect === 'function' ) {
+					var rect = container.getBoundingClientRect();
+					if ( rect.top < 0 || rect.bottom > window.innerHeight ) {
+						container.scrollIntoView( { behavior: 'smooth', block: 'nearest' } );
 					}
-				]
-			},
-			initialData: {
-				selectedAnchor: initSelectedAnchor,
-				customAnchor: initCustomAnchor,
-				displayText: selectedText
-			},
-			buttons: [
-				{
-					type: 'cancel',
-					text: isIt ? 'Annulla' : 'Cancel'
-				},
-				{
-					type: 'submit',
-					text: existingLinkNode ?
-						( isIt ? 'Aggiorna Link' : 'Update Link' ) :
-						( isIt ? 'Inserisci Link' : 'Insert Link' ),
-					primary: true
 				}
-			],
-			onSubmit: function ( api ) {
-				var data = api.getData();
-				var anchorVal = ( data.customAnchor || data.selectedAnchor || '' ).trim();
-				if ( ! anchorVal ) {
-					if ( existingLinkNode ) {
-						editor.dom.remove( existingLinkNode, true );
+			} else if ( typeof editor.getDoc === 'function' ) {
+				var edDoc = editor.getDoc();
+				var frameEl = edDoc && edDoc.defaultView ? edDoc.defaultView.frameElement : null;
+				if ( frameEl && typeof frameEl.getBoundingClientRect === 'function' ) {
+					var fRect = frameEl.getBoundingClientRect();
+					if ( fRect.top < 0 || fRect.bottom > window.innerHeight ) {
+						frameEl.scrollIntoView( { behavior: 'smooth', block: 'nearest' } );
 					}
-					api.close();
+				}
+			}
+		} catch ( errContainer ) {}
+
+		try {
+			if ( typeof el.scrollIntoView === 'function' ) {
+				el.scrollIntoView( { behavior: 'smooth', block: 'center', inline: 'nearest' } );
+			}
+		} catch ( errScroll ) {
+			try {
+				el.scrollIntoView( true );
+			} catch ( errScroll2 ) {}
+		}
+
+		if ( el.classList ) {
+			el.classList.add( 'mce-anchor-flash' );
+			window.setTimeout( function () {
+				if ( el && el.classList ) {
+					el.classList.remove( 'mce-anchor-flash' );
+					if ( el.getAttribute( 'class' ) === '' ) {
+						el.removeAttribute( 'class' );
+					}
+				}
+			}, 2800 );
+		}
+		return true;
+	}
+
+	function jumpToAnchorElement( editor, el ) {
+		if ( ! editor || ! el ) {
+			return false;
+		}
+		var isIt = settings.isItalian !== undefined ? !! settings.isItalian : ( ( document.documentElement.lang || navigator.language || '' ).toLowerCase().indexOf( 'it' ) === 0 );
+		var root = typeof editor.getBody === 'function' ? editor.getBody() : null;
+		if ( root ) {
+			var prevFlashes = root.querySelectorAll( '.mce-anchor-flash' );
+			Array.prototype.forEach.call( prevFlashes, function ( node ) {
+				node.classList.remove( 'mce-anchor-flash' );
+			} );
+		}
+
+		try {
+			if ( typeof editor.focus === 'function' ) {
+				editor.focus();
+			}
+		} catch ( errFocus ) {}
+
+		// Se in modalità iframe (TinyMCE classico o Gutenberg editor-canvas), assicura che anche il contenitore/iframe sia visibile
+		try {
+			if ( ! editor.inline && typeof editor.getContainer === 'function' ) {
+				var container = editor.getContainer();
+				if ( container && typeof container.getBoundingClientRect === 'function' ) {
+					var rect = container.getBoundingClientRect();
+					if ( rect.top < 0 || rect.bottom > window.innerHeight ) {
+						container.scrollIntoView( { behavior: 'smooth', block: 'nearest' } );
+					}
+				}
+			} else if ( typeof editor.getDoc === 'function' ) {
+				var edDoc = editor.getDoc();
+				var frameEl = edDoc && edDoc.defaultView ? edDoc.defaultView.frameElement : null;
+				if ( frameEl && typeof frameEl.getBoundingClientRect === 'function' ) {
+					var fRect = frameEl.getBoundingClientRect();
+					if ( fRect.top < 0 || fRect.bottom > window.innerHeight ) {
+						frameEl.scrollIntoView( { behavior: 'smooth', block: 'nearest' } );
+					}
+				}
+			}
+		} catch ( errContainer ) {}
+
+		try {
+			if ( typeof el.scrollIntoView === 'function' ) {
+				el.scrollIntoView( { behavior: 'smooth', block: 'center', inline: 'nearest' } );
+			}
+		} catch ( errScroll ) {
+			try {
+				el.scrollIntoView( true );
+			} catch ( errScroll2 ) {}
+		}
+
+		try {
+			if ( editor.selection ) {
+				var isEmptyEl = ! ( ( el.textContent || '' ).replace( /\u00a0/g, ' ' ).trim() );
+				if ( isEmptyEl || el.tagName === 'A' || el.tagName === 'SPAN' ) {
+					editor.selection.select( el );
+				} else if ( typeof editor.selection.setCursorLocation === 'function' ) {
+					editor.selection.setCursorLocation( el, 0 );
+				}
+				editor.nodeChanged();
+			}
+		} catch ( errSel ) {}
+
+		if ( el.classList ) {
+			el.classList.add( 'mce-anchor-flash' );
+			window.setTimeout( function () {
+				if ( el && el.classList ) {
+					el.classList.remove( 'mce-anchor-flash' );
+					if ( el.getAttribute( 'class' ) === '' ) {
+						el.removeAttribute( 'class' );
+					}
+				}
+			}, 2800 );
+		}
+
+		var anchorId = el.getAttribute( 'id' ) || el.getAttribute( 'name' ) || '';
+		if ( editor.notificationManager && anchorId ) {
+			editor.notificationManager.open( {
+				text: isIt ? 'Ancora #' + anchorId + ' evidenziata nell\'editor' : 'Anchor #' + anchorId + ' highlighted in editor',
+				type: 'info',
+				timeout: 2200
+			} );
+		}
+		return true;
+	}
+
+	function openAnchorManager( editor, options ) {
+		if ( ! editor ) {
+			return;
+		}
+		options = options || {};
+		var isIt = settings.isItalian !== undefined ? !! settings.isItalian : ( ( document.documentElement.lang || navigator.language || '' ).toLowerCase().indexOf( 'it' ) === 0 );
+		var isDark = resolveTheme().skin === 'oxide-dark';
+
+		// Rimuove eventuali istanze già aperte
+		var existingOverlay = document.getElementById( 'mce-anchor-manager-overlay' );
+		if ( existingOverlay && existingOverlay.parentNode ) {
+			existingOverlay.parentNode.removeChild( existingOverlay );
+		}
+
+		// Salva selezione e nodo corrente prima che il modal prenda il focus
+		var savedBookmark = null;
+		try {
+			if ( editor.selection && typeof editor.selection.getBookmark === 'function' ) {
+				savedBookmark = editor.selection.getBookmark( 2, true );
+			}
+		} catch ( errBm ) {}
+
+		var currentNode = editor.selection ? editor.selection.getNode() : null;
+		var selectedText = '';
+		try {
+			selectedText = editor.selection ? ( editor.selection.getContent( { format: 'text' } ) || '' ).trim() : '';
+		} catch ( errSelText ) {}
+
+		var linkParent = ( currentNode && editor.dom ) ? editor.dom.getParent( currentNode, 'a[href]' ) : null;
+		var anchorParent = ( currentNode && editor.dom ) ? editor.dom.getParent( currentNode, 'a[id]:not([href]), a[name]:not([href]), .mce-item-anchor' ) : null;
+		var blockParent = ( currentNode && editor.dom ) ? editor.dom.getParent( currentNode, 'h1,h2,h3,h4,h5,h6,p,blockquote,div,li,section,article' ) : null;
+
+		var editingLinkNode = null;
+		var initialHref = '';
+		var initialLinkText = selectedText;
+		if ( linkParent ) {
+			var rawHref = ( linkParent.getAttribute( 'href' ) || '' ).trim();
+			if ( rawHref.indexOf( '#' ) === 0 || editor.dom.hasClass( linkParent, 'mce-item-anchor' ) ) {
+				editingLinkNode = linkParent;
+				initialHref = rawHref;
+				initialLinkText = ( linkParent.innerText || linkParent.textContent || '' ).trim();
+			}
+		}
+
+		var focusedAnchorId = '';
+		if ( anchorParent ) {
+			focusedAnchorId = ( anchorParent.getAttribute( 'id' ) || anchorParent.getAttribute( 'name' ) || '' ).trim();
+		} else if ( blockParent && isValidAnchorId( blockParent.getAttribute( 'id' ), blockParent ) ) {
+			focusedAnchorId = blockParent.getAttribute( 'id' ).trim();
+		}
+
+		var activeTab = options.tab || ( editingLinkNode ? 'link' : 'list' );
+		var searchQuery = '';
+		var editingRowEl = options.editTarget || null;
+		var confirmDeleteEl = null;
+
+		var overlay = document.createElement( 'div' );
+		overlay.id = 'mce-anchor-manager-overlay';
+		overlay.className = 'mce-anchor-overlay';
+		overlay.setAttribute( 'role', 'dialog' );
+		overlay.setAttribute( 'aria-modal', 'true' );
+		overlay.setAttribute( 'aria-label', isIt ? 'Gestione Ancore' : 'Anchor Manager' );
+
+		var modal = document.createElement( 'div' );
+		modal.className = 'mce-anchor-modal' + ( isDark ? ' mce-anchor-modal--dark' : '' );
+		overlay.appendChild( modal );
+
+		// Header
+		var header = document.createElement( 'div' );
+		header.className = 'mce-anchor-modal__header';
+		var titleEl = document.createElement( 'h2' );
+		titleEl.className = 'mce-anchor-modal__title';
+		titleEl.textContent = isIt ? '⚓ Gestione Ancore e Link (#)' : '⚓ Anchor & Link (#) Manager';
+		var closeBtn = document.createElement( 'button' );
+		closeBtn.type = 'button';
+		closeBtn.className = 'mce-anchor-modal__close';
+		closeBtn.setAttribute( 'aria-label', isIt ? 'Chiudi' : 'Close' );
+		closeBtn.textContent = '×';
+		header.appendChild( titleEl );
+		header.appendChild( closeBtn );
+		modal.appendChild( header );
+
+		// Tabs
+		var tabsBar = document.createElement( 'div' );
+		tabsBar.className = 'mce-anchor-modal__tabs';
+
+		var tabListBtn = document.createElement( 'button' );
+		tabListBtn.type = 'button';
+		tabListBtn.className = 'mce-anchor-tab';
+		var tabListLabel = document.createElement( 'span' );
+		tabListLabel.textContent = isIt ? 'Trova & Modifica' : 'Find & Edit';
+		var tabListCount = document.createElement( 'span' );
+		tabListCount.className = 'mce-anchor-tab__count';
+		tabListBtn.appendChild( tabListLabel );
+		tabListBtn.appendChild( tabListCount );
+
+		var tabLinkBtn = document.createElement( 'button' );
+		tabLinkBtn.type = 'button';
+		tabLinkBtn.className = 'mce-anchor-tab';
+		tabLinkBtn.textContent = editingLinkNode ?
+			( isIt ? 'Modifica Link (#)' : 'Edit Link (#)' ) :
+			( isIt ? 'Inserisci Link (#)' : 'Insert Link (#)' );
+
+		var tabCreateBtn = document.createElement( 'button' );
+		tabCreateBtn.type = 'button';
+		tabCreateBtn.className = 'mce-anchor-tab';
+		tabCreateBtn.textContent = isIt ? 'Nuova Ancora' : 'New Anchor';
+
+		tabsBar.appendChild( tabListBtn );
+		tabsBar.appendChild( tabLinkBtn );
+		tabsBar.appendChild( tabCreateBtn );
+		modal.appendChild( tabsBar );
+
+		// Body
+		var bodyEl = document.createElement( 'div' );
+		bodyEl.className = 'mce-anchor-modal__body';
+		modal.appendChild( bodyEl );
+
+		function restoreBookmark() {
+			try {
+				if ( typeof editor.focus === 'function' ) {
+					editor.focus();
+				}
+				if ( savedBookmark && editor.selection && typeof editor.selection.moveToBookmark === 'function' ) {
+					editor.selection.moveToBookmark( savedBookmark );
+				}
+			} catch ( errRestore ) {}
+		}
+
+		function closeModal( shouldRestoreFocus ) {
+			document.removeEventListener( 'keydown', onKeyDown, true );
+			if ( overlay.parentNode ) {
+				overlay.parentNode.removeChild( overlay );
+			}
+			if ( shouldRestoreFocus ) {
+				try {
+					if ( typeof editor.focus === 'function' ) {
+						editor.focus();
+					}
+				} catch ( e ) {}
+			}
+		}
+
+		function onKeyDown( e ) {
+			if ( e.key === 'Escape' ) {
+				e.preventDefault();
+				e.stopPropagation();
+				closeModal( true );
+			}
+		}
+
+		closeBtn.addEventListener( 'click', function () {
+			closeModal( true );
+		} );
+		overlay.addEventListener( 'click', function ( e ) {
+			if ( e.target === overlay ) {
+				closeModal( true );
+			}
+		} );
+		document.addEventListener( 'keydown', onKeyDown, true );
+
+		function updateTabButtons( totalCount ) {
+			tabListCount.textContent = String( totalCount );
+			tabListBtn.classList.toggle( 'is-active', activeTab === 'list' );
+			tabLinkBtn.classList.toggle( 'is-active', activeTab === 'link' );
+			tabCreateBtn.classList.toggle( 'is-active', activeTab === 'create' );
+		}
+
+		function renderListTab() {
+			var state = collectDocumentAnchors( editor );
+			updateTabButtons( state.anchors.length );
+			bodyEl.innerHTML = '';
+
+			var searchBar = document.createElement( 'div' );
+			searchBar.className = 'mce-anchor-search-bar';
+
+			var searchWrap = document.createElement( 'div' );
+			searchWrap.className = 'mce-anchor-search-wrap';
+			var searchInput = document.createElement( 'input' );
+			searchInput.type = 'text';
+			searchInput.className = 'mce-anchor-input';
+			searchInput.value = searchQuery;
+			searchInput.placeholder = isIt ? '🔍 Cerca per #id, tag o testo nel documento...' : '🔍 Search by #id, tag or document text...';
+			var clearSearchBtn = document.createElement( 'button' );
+			clearSearchBtn.type = 'button';
+			clearSearchBtn.className = 'mce-anchor-search-clear';
+			clearSearchBtn.title = isIt ? 'Pulisci ricerca' : 'Clear search';
+			clearSearchBtn.textContent = '×';
+			clearSearchBtn.style.display = searchQuery ? 'block' : 'none';
+			searchWrap.appendChild( searchInput );
+			searchWrap.appendChild( clearSearchBtn );
+
+			var badgeToggleLabel = document.createElement( 'label' );
+			badgeToggleLabel.className = 'mce-anchor-toggle-label';
+			var badgeToggleCheckbox = document.createElement( 'input' );
+			badgeToggleCheckbox.type = 'checkbox';
+			badgeToggleCheckbox.checked = getShowAnchorBadgesPref();
+			var badgeToggleText = document.createElement( 'span' );
+			badgeToggleText.textContent = isIt ? 'Mostra badge nell\'editor' : 'Show badges in editor';
+			badgeToggleLabel.appendChild( badgeToggleCheckbox );
+			badgeToggleLabel.appendChild( badgeToggleText );
+
+			searchBar.appendChild( searchWrap );
+			searchBar.appendChild( badgeToggleLabel );
+			bodyEl.appendChild( searchBar );
+
+			var listEl = document.createElement( 'div' );
+			listEl.className = 'mce-anchor-list';
+			bodyEl.appendChild( listEl );
+
+			badgeToggleCheckbox.addEventListener( 'change', function () {
+				setShowAnchorBadgesPref( badgeToggleCheckbox.checked );
+				applyAnchorBadgesVisibility( editor );
+			} );
+
+			function renderItems() {
+				var latestState = collectDocumentAnchors( editor );
+				updateTabButtons( latestState.anchors.length );
+				listEl.innerHTML = '';
+
+				var q = searchQuery.trim().toLowerCase().replace( /^#+/, '' );
+				var filtered = latestState.anchors.filter( function ( item ) {
+					if ( ! q ) {
+						return true;
+					}
+					return (
+						item.id.toLowerCase().indexOf( q ) !== -1 ||
+						item.tagName.toLowerCase().indexOf( q ) !== -1 ||
+						( item.previewText && item.previewText.toLowerCase().indexOf( q ) !== -1 )
+					);
+				} );
+
+				if ( latestState.anchors.length === 0 ) {
+					var emptyAll = document.createElement( 'div' );
+					emptyAll.className = 'mce-anchor-empty';
+					emptyAll.textContent = isIt ?
+						'Nessuna ancora trovata in questo documento. Usa la scheda "Nuova Ancora" per inserirne una.' :
+						'No anchors found in this document. Use the "New Anchor" tab to insert one.';
+					listEl.appendChild( emptyAll );
 					return;
 				}
-				if ( anchorVal.indexOf( '#' ) !== 0 && anchorVal.indexOf( 'http' ) !== 0 && anchorVal.indexOf( '/' ) !== 0 ) {
-					anchorVal = '#' + anchorVal;
-				}
-				var text = ( data.displayText || '' ).trim();
 
-				if ( existingLinkNode ) {
-					if ( anchorVal.indexOf( '#' ) === 0 ) {
-						editor.dom.setAttrib( existingLinkNode, 'id', anchorVal.substring( 1 ) );
+				if ( filtered.length === 0 ) {
+					var emptySearch = document.createElement( 'div' );
+					emptySearch.className = 'mce-anchor-empty';
+					emptySearch.textContent = isIt ?
+						'Nessuna ancora corrisponde alla ricerca "' + searchQuery + '".' :
+						'No anchors match "' + searchQuery + '".';
+					listEl.appendChild( emptySearch );
+					return;
+				}
+
+				filtered.forEach( function ( item ) {
+					var card = document.createElement( 'div' );
+					card.className = 'mce-anchor-item';
+
+					var topRow = document.createElement( 'div' );
+					topRow.className = 'mce-anchor-item__top';
+
+					var infoCol = document.createElement( 'div' );
+					infoCol.className = 'mce-anchor-item__info';
+
+					var badgesRow = document.createElement( 'div' );
+					badgesRow.className = 'mce-anchor-item__badges';
+
+					var pill = document.createElement( 'span' );
+					pill.className = 'mce-anchor-pill';
+					pill.textContent = '⚓ #' + item.id;
+					badgesRow.appendChild( pill );
+
+					var tagChip = document.createElement( 'span' );
+					tagChip.className = 'mce-anchor-tag';
+					tagChip.textContent = item.tagName;
+					badgesRow.appendChild( tagChip );
+
+					var metaSpan = document.createElement( 'span' );
+					metaSpan.className = 'mce-anchor-meta';
+					metaSpan.textContent = item.incomingLinksCount === 1 ?
+						( isIt ? '1 link collegato' : '1 incoming link' ) :
+						( isIt ? item.incomingLinksCount + ' link collegati' : item.incomingLinksCount + ' incoming links' );
+					badgesRow.appendChild( metaSpan );
+
+					if ( item.isDuplicate ) {
+						var dupWarn = document.createElement( 'span' );
+						dupWarn.className = 'mce-anchor-warn';
+						dupWarn.textContent = isIt ? 'ID duplicato' : 'Duplicate ID';
+						badgesRow.appendChild( dupWarn );
 					}
-					editor.dom.setAttrib( existingLinkNode, 'href', anchorVal );
-					editor.dom.addClass( existingLinkNode, 'mce-item-anchor' );
-					existingLinkNode.textContent = text;
-					editor.selection.select( existingLinkNode );
-				} else {
-					var idAttr = ( anchorVal.indexOf( '#' ) === 0 ) ? ' id="' + anchorVal.substring( 1 ) + '"' : '';
-					var html = '<a href="' + anchorVal + '"' + idAttr + ' class="mce-item-anchor">' + text + '</a>';
-					editor.insertContent( html );
-				}
-				api.close();
-			}
-		};
 
-		editor.windowManager.open( dialogSpec );
+					if ( item.hasHref ) {
+						var legacyWarn = document.createElement( 'span' );
+						legacyWarn.className = 'mce-anchor-warn';
+						legacyWarn.textContent = isIt ? 'Ha anche href' : 'Also has href';
+						badgesRow.appendChild( legacyWarn );
+					}
+
+					infoCol.appendChild( badgesRow );
+
+					var previewEl = document.createElement( 'div' );
+					previewEl.className = 'mce-anchor-item__preview';
+					previewEl.textContent = item.previewText || ( isIt ? '(Ancora senza testo vicino)' : '(Anchor with no nearby text)' );
+					previewEl.title = previewEl.textContent;
+					infoCol.appendChild( previewEl );
+
+					var actionsCol = document.createElement( 'div' );
+					actionsCol.className = 'mce-anchor-item__actions';
+
+					// Pulsante VAI
+					var goBtn = document.createElement( 'button' );
+					goBtn.type = 'button';
+					goBtn.className = 'mce-anchor-btn mce-anchor-btn--go';
+					goBtn.textContent = isIt ? 'Vai' : 'Go to';
+					goBtn.title = isIt ? 'Scorri fino a questa ancora nell\'editor e selezionala' : 'Scroll to this anchor in the editor';
+					goBtn.addEventListener( 'click', function () {
+						closeModal( false );
+						jumpToAnchorElement( editor, item.el );
+					} );
+					actionsCol.appendChild( goBtn );
+
+					// Pulsante MODIFICA
+					var editBtn = document.createElement( 'button' );
+					editBtn.type = 'button';
+					editBtn.className = 'mce-anchor-btn';
+					editBtn.textContent = isIt ? 'Modifica' : 'Edit';
+					editBtn.title = isIt ? 'Rinomina ID ancora ed aggiorna eventuali link' : 'Rename anchor ID and update links';
+					editBtn.addEventListener( 'click', function () {
+						confirmDeleteEl = null;
+						editingRowEl = ( editingRowEl === item.el ) ? null : item.el;
+						renderItems();
+					} );
+					actionsCol.appendChild( editBtn );
+
+					// Pulsante COLLEGA
+					var linkBtn = document.createElement( 'button' );
+					linkBtn.type = 'button';
+					linkBtn.className = 'mce-anchor-btn';
+					linkBtn.textContent = isIt ? 'Collega' : 'Link';
+					linkBtn.title = isIt ? 'Inserisci un link che punta a #' + item.id : 'Insert a link pointing to #' + item.id;
+					linkBtn.addEventListener( 'click', function () {
+						initialHref = '#' + item.id;
+						if ( ! initialLinkText && ! editingLinkNode && item.previewText && item.previewText.indexOf( '→ ' ) !== 0 ) {
+							initialLinkText = item.previewText;
+						}
+						activeTab = 'link';
+						renderActiveTab();
+					} );
+					actionsCol.appendChild( linkBtn );
+
+					// Pulsante ELIMINA
+					if ( confirmDeleteEl === item.el ) {
+						var confirmDelBtn = document.createElement( 'button' );
+						confirmDelBtn.type = 'button';
+						confirmDelBtn.className = 'mce-anchor-btn mce-anchor-btn--danger';
+						confirmDelBtn.textContent = isIt ? 'Conferma' : 'Confirm';
+						confirmDelBtn.addEventListener( 'click', function () {
+							editor.undoManager.transact( function () {
+								if ( item.isEmptyAnchor && ! item.hasHref ) {
+									editor.dom.remove( item.el, false );
+								} else if ( item.tagName === 'a' && ! item.hasHref ) {
+									editor.dom.remove( item.el, true );
+								} else {
+									item.el.removeAttribute( 'id' );
+									item.el.removeAttribute( 'name' );
+									editor.dom.removeClass( item.el, 'mce-item-anchor' );
+									if ( item.el.getAttribute( 'class' ) === '' ) {
+										item.el.removeAttribute( 'class' );
+									}
+								}
+							} );
+							confirmDeleteEl = null;
+							editingRowEl = null;
+							notifyAnchorEditorChanged( editor );
+							renderItems();
+						} );
+						var cancelDelBtn = document.createElement( 'button' );
+						cancelDelBtn.type = 'button';
+						cancelDelBtn.className = 'mce-anchor-btn';
+						cancelDelBtn.textContent = isIt ? 'Annulla' : 'Cancel';
+						cancelDelBtn.addEventListener( 'click', function () {
+							confirmDeleteEl = null;
+							renderItems();
+						} );
+						actionsCol.appendChild( confirmDelBtn );
+						actionsCol.appendChild( cancelDelBtn );
+					} else {
+						var delBtn = document.createElement( 'button' );
+						delBtn.type = 'button';
+						delBtn.className = 'mce-anchor-btn mce-anchor-btn--danger';
+						delBtn.textContent = isIt ? 'Elimina' : 'Delete';
+						delBtn.title = item.isEmptyAnchor ?
+							( isIt ? 'Rimuovi questa ancora vuota' : 'Remove this empty anchor' ) :
+							( isIt ? 'Rimuovi solo l\'attributo ancora mantenendo il testo' : 'Remove anchor attribute while keeping text' );
+						delBtn.addEventListener( 'click', function () {
+							editingRowEl = null;
+							confirmDeleteEl = item.el;
+							renderItems();
+						} );
+						actionsCol.appendChild( delBtn );
+					}
+
+					topRow.appendChild( infoCol );
+					topRow.appendChild( actionsCol );
+					card.appendChild( topRow );
+
+					// Box modifica inline
+					if ( editingRowEl === item.el ) {
+						var editBox = document.createElement( 'div' );
+						editBox.className = 'mce-anchor-edit-box';
+
+						var editRow = document.createElement( 'div' );
+						editRow.className = 'mce-anchor-edit-row';
+
+						var editInput = document.createElement( 'input' );
+						editInput.type = 'text';
+						editInput.className = 'mce-anchor-input';
+						editInput.value = item.id;
+						editInput.placeholder = isIt ? 'Nuovo ID ancora (es. sezione-1)' : 'New anchor ID (e.g. section-1)';
+
+						var saveEditBtn = document.createElement( 'button' );
+						saveEditBtn.type = 'button';
+						saveEditBtn.className = 'mce-anchor-btn mce-anchor-btn--primary';
+						saveEditBtn.textContent = isIt ? 'Salva ID' : 'Save ID';
+
+						var cancelEditBtn = document.createElement( 'button' );
+						cancelEditBtn.type = 'button';
+						cancelEditBtn.className = 'mce-anchor-btn';
+						cancelEditBtn.textContent = isIt ? 'Annulla' : 'Cancel';
+
+						editRow.appendChild( editInput );
+						editRow.appendChild( saveEditBtn );
+						editRow.appendChild( cancelEditBtn );
+						editBox.appendChild( editRow );
+
+						var updateLinksCheckbox = null;
+						if ( item.incomingLinksCount > 0 ) {
+							var updateLinksLabel = document.createElement( 'label' );
+							updateLinksLabel.className = 'mce-anchor-toggle-label';
+							updateLinksCheckbox = document.createElement( 'input' );
+							updateLinksCheckbox.type = 'checkbox';
+							updateLinksCheckbox.checked = true;
+							var updateLinksSpan = document.createElement( 'span' );
+							updateLinksSpan.textContent = isIt ?
+								'Aggiorna automaticamente i ' + item.incomingLinksCount + ' link "#' + item.id + '" nel documento' :
+								'Automatically update ' + item.incomingLinksCount + ' "#' + item.id + '" link(s) in document';
+							updateLinksLabel.appendChild( updateLinksCheckbox );
+							updateLinksLabel.appendChild( updateLinksSpan );
+							editBox.appendChild( updateLinksLabel );
+						}
+
+						var editErr = document.createElement( 'div' );
+						editErr.className = 'mce-anchor-error';
+						editErr.style.display = 'none';
+						editBox.appendChild( editErr );
+
+						var submitEdit = function () {
+							var newId = normalizeAnchorIdValue( editInput.value );
+							if ( ! isValidAnchorId( newId, item.el ) ) {
+								editErr.textContent = isIt ? 'Inserisci un ID valido (non vuoto e non riservato).' : 'Please enter a valid anchor ID.';
+								editErr.style.display = 'block';
+								return;
+							}
+							var conflict = latestState.anchors.some( function ( other ) {
+								return other.el !== item.el && other.id === newId;
+							} );
+							if ( conflict ) {
+								editErr.textContent = isIt ? 'Esiste già un\'ancora con ID "#' + newId + '" nel documento.' : 'An anchor with ID "#' + newId + '" already exists in this document.';
+								editErr.style.display = 'block';
+								return;
+							}
+
+							var oldId = item.id;
+							editor.undoManager.transact( function () {
+								editor.dom.setAttrib( item.el, 'id', newId );
+								if ( item.hasNameAttr ) {
+									editor.dom.setAttrib( item.el, 'name', newId );
+								}
+								if ( item.tagName === 'a' && ! item.hasHref ) {
+									editor.dom.addClass( item.el, 'mce-item-anchor' );
+								}
+								if ( updateLinksCheckbox && updateLinksCheckbox.checked && oldId !== newId ) {
+									var docBody = editor.getBody();
+									if ( docBody ) {
+										var linksToUpdate = docBody.querySelectorAll( 'a[href]' );
+										Array.prototype.forEach.call( linksToUpdate, function ( lk ) {
+											if ( ( lk.getAttribute( 'href' ) || '' ).trim() === '#' + oldId ) {
+												editor.dom.setAttrib( lk, 'href', '#' + newId );
+											}
+										} );
+									}
+								}
+							} );
+
+							editingRowEl = null;
+							notifyAnchorEditorChanged( editor );
+							renderItems();
+						};
+
+						saveEditBtn.addEventListener( 'click', submitEdit );
+						editInput.addEventListener( 'keydown', function ( ev ) {
+							if ( ev.key === 'Enter' ) {
+								ev.preventDefault();
+								submitEdit();
+							}
+						} );
+						cancelEditBtn.addEventListener( 'click', function () {
+							editingRowEl = null;
+							renderItems();
+						} );
+
+						card.appendChild( editBox );
+						window.setTimeout( function () {
+							try {
+								editInput.focus();
+								editInput.select();
+							} catch ( e ) {}
+						}, 10 );
+					}
+
+					listEl.appendChild( card );
+				} );
+			}
+
+			searchInput.addEventListener( 'input', function () {
+				searchQuery = searchInput.value;
+				clearSearchBtn.style.display = searchQuery ? 'block' : 'none';
+				renderItems();
+			} );
+
+			clearSearchBtn.addEventListener( 'click', function () {
+				searchQuery = '';
+				searchInput.value = '';
+				clearSearchBtn.style.display = 'none';
+				renderItems();
+				searchInput.focus();
+			} );
+
+			renderItems();
+			window.setTimeout( function () {
+				try {
+					searchInput.focus();
+				} catch ( e ) {}
+			}, 15 );
+		}
+
+		function renderLinkTab() {
+			var state = collectDocumentAnchors( editor );
+			updateTabButtons( state.anchors.length );
+			bodyEl.innerHTML = '';
+
+			var errorBox = document.createElement( 'div' );
+			errorBox.className = 'mce-anchor-error';
+			errorBox.style.display = 'none';
+
+			// Se stiamo modificando un link #ancora esistente, offri subito il salto all'ancora di destinazione
+			var initialCleanId = initialHref.indexOf( '#' ) === 0 ? initialHref.substring( 1 ) : '';
+			if ( editingLinkNode && initialCleanId ) {
+				var targetMatch = null;
+				for ( var ti = 0; ti < state.anchors.length; ti++ ) {
+					if ( state.anchors[ ti ].id === initialCleanId ) {
+						targetMatch = state.anchors[ ti ];
+						break;
+					}
+				}
+				if ( targetMatch ) {
+					var jumpBanner = document.createElement( 'div' );
+					jumpBanner.className = 'mce-anchor-edit-row';
+					var jumpInfo = document.createElement( 'span' );
+					jumpInfo.className = 'mce-anchor-hint';
+					jumpInfo.textContent = isIt ? 'Questo link punta a "#' + initialCleanId + '":' : 'This link points to "#' + initialCleanId + '":';
+					var jumpNowBtn = document.createElement( 'button' );
+					jumpNowBtn.type = 'button';
+					jumpNowBtn.className = 'mce-anchor-btn mce-anchor-btn--go';
+					jumpNowBtn.textContent = isIt ? 'Vai all\'ancora' : 'Go to anchor';
+					jumpNowBtn.addEventListener( 'click', function () {
+						closeModal( false );
+						jumpToAnchorElement( editor, targetMatch.el );
+					} );
+					jumpBanner.appendChild( jumpInfo );
+					jumpBanner.appendChild( jumpNowBtn );
+					bodyEl.appendChild( jumpBanner );
+				}
+			}
+
+			var selectField = document.createElement( 'div' );
+			selectField.className = 'mce-anchor-field';
+			var selectLabel = document.createElement( 'label' );
+			selectLabel.textContent = isIt ? 'Scegli un\'ancora presente nel documento:' : 'Choose an anchor in document:';
+			var anchorSelect = document.createElement( 'select' );
+			anchorSelect.className = 'mce-anchor-input';
+			var defaultOpt = document.createElement( 'option' );
+			defaultOpt.value = '';
+			defaultOpt.textContent = state.anchors.length ?
+				( isIt ? '-- Seleziona un\'ancora --' : '-- Select an anchor --' ) :
+				( isIt ? '-- Nessuna ancora trovata nel documento --' : '-- No anchors found in document --' );
+			anchorSelect.appendChild( defaultOpt );
+
+			var seenOptionIds = {};
+			function populateAnchorSelectOptions( anchorsList, selectedVal ) {
+				anchorSelect.innerHTML = '';
+				seenOptionIds = {};
+				var defOpt = document.createElement( 'option' );
+				defOpt.value = '';
+				defOpt.textContent = anchorsList.length ?
+					( isIt ? '-- Seleziona un\'ancora --' : '-- Select an anchor --' ) :
+					( isIt ? '-- Nessuna ancora trovata nel documento --' : '-- No anchors found in document --' );
+				anchorSelect.appendChild( defOpt );
+
+				anchorsList.forEach( function ( a ) {
+					if ( seenOptionIds[ a.id ] ) {
+						return;
+					}
+					seenOptionIds[ a.id ] = true;
+					var opt = document.createElement( 'option' );
+					opt.value = '#' + a.id;
+					opt.textContent = '#' + a.id + ( a.previewText ? ' — ' + a.previewText : '' );
+					anchorSelect.appendChild( opt );
+				} );
+
+				if ( selectedVal && seenOptionIds[ selectedVal.replace( /^#/, '' ) ] ) {
+					anchorSelect.value = '#' + selectedVal.replace( /^#/, '' );
+				} else {
+					anchorSelect.value = '';
+				}
+			}
+
+			populateAnchorSelectOptions( state.anchors, initialHref );
+
+			selectField.appendChild( selectLabel );
+			selectField.appendChild( anchorSelect );
+			bodyEl.appendChild( selectField );
+
+			// Scheda dinamica per visualizzare, scorrere e modificare direttamente l'ancora selezionata
+			var selectedAnchorBox = document.createElement( 'div' );
+			selectedAnchorBox.className = 'mce-anchor-selected-card';
+			selectedAnchorBox.style.display = 'none';
+			bodyEl.appendChild( selectedAnchorBox );
+
+			var targetField = document.createElement( 'div' );
+			targetField.className = 'mce-anchor-field';
+			var targetLabel = document.createElement( 'label' );
+			targetLabel.textContent = isIt ? 'Destinazione link (es. #sezione-1):' : 'Link target (e.g. #section-1):';
+			var targetInput = document.createElement( 'input' );
+			targetInput.type = 'text';
+			targetInput.className = 'mce-anchor-input';
+			targetInput.value = initialHref;
+			targetInput.placeholder = '#sezione-1';
+			targetField.appendChild( targetLabel );
+			targetField.appendChild( targetInput );
+			bodyEl.appendChild( targetField );
+
+			function renderSelectedAnchorBox( selectedId, shouldPreview, statusSuccessMsg ) {
+				var cleanId = ( selectedId || '' ).replace( /^#+/, '' ).trim();
+				if ( ! cleanId ) {
+					selectedAnchorBox.style.display = 'none';
+					selectedAnchorBox.innerHTML = '';
+					return;
+				}
+				var latestState = collectDocumentAnchors( editor );
+				updateTabButtons( latestState.anchors.length );
+				var matched = null;
+				for ( var mi = 0; mi < latestState.anchors.length; mi++ ) {
+					if ( latestState.anchors[ mi ].id === cleanId ) {
+						matched = latestState.anchors[ mi ];
+						break;
+					}
+				}
+				if ( ! matched ) {
+					selectedAnchorBox.style.display = 'none';
+					selectedAnchorBox.innerHTML = '';
+					return;
+				}
+
+				if ( shouldPreview ) {
+					previewAnchorInEditor( editor, matched.el );
+				}
+
+				selectedAnchorBox.style.display = 'flex';
+				selectedAnchorBox.innerHTML = '';
+
+				var headRow = document.createElement( 'div' );
+				headRow.className = 'mce-anchor-selected-card__head';
+
+				var metaCol = document.createElement( 'div' );
+				metaCol.className = 'mce-anchor-selected-card__meta';
+				var pill = document.createElement( 'span' );
+				pill.className = 'mce-anchor-pill';
+				pill.textContent = '⚓ #' + matched.id;
+				var tagChip = document.createElement( 'span' );
+				tagChip.className = 'mce-anchor-tag';
+				tagChip.textContent = matched.tagName;
+				metaCol.appendChild( pill );
+				metaCol.appendChild( tagChip );
+				if ( matched.previewText ) {
+					var prevHint = document.createElement( 'span' );
+					prevHint.className = 'mce-anchor-meta';
+					prevHint.textContent = matched.previewText.length > 52 ? matched.previewText.slice( 0, 49 ) + '...' : matched.previewText;
+					prevHint.title = matched.previewText;
+					metaCol.appendChild( prevHint );
+				}
+
+				var cardActions = document.createElement( 'div' );
+				cardActions.className = 'mce-anchor-selected-card__actions';
+
+				var previewBtn = document.createElement( 'button' );
+				previewBtn.type = 'button';
+				previewBtn.className = 'mce-anchor-btn mce-anchor-btn--go';
+				previewBtn.textContent = isIt ? 'Mostra' : 'Show';
+				previewBtn.title = isIt ? 'Scorri alla pagina e evidenzia l\'ancora' : 'Scroll and highlight anchor';
+				previewBtn.addEventListener( 'click', function () {
+					previewAnchorInEditor( editor, matched.el );
+				} );
+
+				var goCloseBtn = document.createElement( 'button' );
+				goCloseBtn.type = 'button';
+				goCloseBtn.className = 'mce-anchor-btn';
+				goCloseBtn.textContent = isIt ? 'Vai nell\'editor' : 'Go in editor';
+				goCloseBtn.addEventListener( 'click', function () {
+					closeModal( false );
+					jumpToAnchorElement( editor, matched.el );
+				} );
+
+				cardActions.appendChild( previewBtn );
+				cardActions.appendChild( goCloseBtn );
+				headRow.appendChild( metaCol );
+				headRow.appendChild( cardActions );
+				selectedAnchorBox.appendChild( headRow );
+
+				var editLabel = document.createElement( 'p' );
+				editLabel.className = 'mce-anchor-selected-card__label';
+				editLabel.textContent = isIt ? 'Modifica ancora selezionata direttamente qui:' : 'Edit selected anchor right here:';
+				selectedAnchorBox.appendChild( editLabel );
+
+				var inlineEditRow = document.createElement( 'div' );
+				inlineEditRow.className = 'mce-anchor-edit-row';
+
+				var inlineIdInput = document.createElement( 'input' );
+				inlineIdInput.type = 'text';
+				inlineIdInput.className = 'mce-anchor-input';
+				inlineIdInput.value = matched.id;
+				inlineIdInput.placeholder = isIt ? 'ID ancora' : 'Anchor ID';
+
+				var saveAnchorBtn = document.createElement( 'button' );
+				saveAnchorBtn.type = 'button';
+				saveAnchorBtn.className = 'mce-anchor-btn mce-anchor-btn--primary';
+				saveAnchorBtn.textContent = isIt ? 'Salva ancora' : 'Save anchor';
+
+				var deleteConfirmActive = false;
+				var delAnchorBtn = document.createElement( 'button' );
+				delAnchorBtn.type = 'button';
+				delAnchorBtn.className = 'mce-anchor-btn mce-anchor-btn--danger';
+				delAnchorBtn.textContent = isIt ? 'Elimina' : 'Delete';
+
+				inlineEditRow.appendChild( inlineIdInput );
+				inlineEditRow.appendChild( saveAnchorBtn );
+				inlineEditRow.appendChild( delAnchorBtn );
+				selectedAnchorBox.appendChild( inlineEditRow );
+
+				var autoUpdateLinksChk = null;
+				if ( matched.incomingLinksCount > 0 ) {
+					var updLabel = document.createElement( 'label' );
+					updLabel.className = 'mce-anchor-toggle-label';
+					autoUpdateLinksChk = document.createElement( 'input' );
+					autoUpdateLinksChk.type = 'checkbox';
+					autoUpdateLinksChk.checked = true;
+					var updText = document.createElement( 'span' );
+					updText.textContent = isIt ?
+						'Aggiorna automaticamente i ' + matched.incomingLinksCount + ' link "#' + matched.id + '" nel documento' :
+						'Automatically update ' + matched.incomingLinksCount + ' "#' + matched.id + '" link(s) in document';
+					updLabel.appendChild( autoUpdateLinksChk );
+					updLabel.appendChild( updText );
+					selectedAnchorBox.appendChild( updLabel );
+				}
+
+				var cardErr = document.createElement( 'div' );
+				cardErr.className = 'mce-anchor-error';
+				cardErr.style.display = 'none';
+				selectedAnchorBox.appendChild( cardErr );
+
+				if ( statusSuccessMsg ) {
+					var cardOk = document.createElement( 'div' );
+					cardOk.className = 'mce-anchor-success';
+					cardOk.textContent = statusSuccessMsg;
+					selectedAnchorBox.appendChild( cardOk );
+				}
+
+				var handleSaveSelectedAnchor = function () {
+					var newId = normalizeAnchorIdValue( inlineIdInput.value );
+					if ( ! isValidAnchorId( newId, matched.el ) ) {
+						cardErr.textContent = isIt ? 'Inserisci un ID valido (non vuoto e non riservato).' : 'Please enter a valid anchor ID.';
+						cardErr.style.display = 'block';
+						return;
+					}
+					var conflict = latestState.anchors.some( function ( other ) {
+						return other.el !== matched.el && other.id === newId;
+					} );
+					if ( conflict ) {
+						cardErr.textContent = isIt ? 'Esiste già un\'ancora con ID "#' + newId + '".' : 'Anchor ID "#' + newId + '" already exists.';
+						cardErr.style.display = 'block';
+						return;
+					}
+
+					var oldId = matched.id;
+					editor.undoManager.transact( function () {
+						editor.dom.setAttrib( matched.el, 'id', newId );
+						if ( matched.hasNameAttr ) {
+							editor.dom.setAttrib( matched.el, 'name', newId );
+						}
+						if ( matched.tagName === 'a' && ! matched.hasHref ) {
+							editor.dom.addClass( matched.el, 'mce-item-anchor' );
+						}
+						if ( autoUpdateLinksChk && autoUpdateLinksChk.checked && oldId !== newId ) {
+							var docBody = editor.getBody();
+							if ( docBody ) {
+								var linksToUpdate = docBody.querySelectorAll( 'a[href]' );
+								Array.prototype.forEach.call( linksToUpdate, function ( lk ) {
+									if ( ( lk.getAttribute( 'href' ) || '' ).trim() === '#' + oldId ) {
+										editor.dom.setAttrib( lk, 'href', '#' + newId );
+									}
+								} );
+							}
+						}
+					} );
+
+					targetInput.value = '#' + newId;
+					initialHref = '#' + newId;
+					notifyAnchorEditorChanged( editor );
+
+					var refreshed = collectDocumentAnchors( editor );
+					populateAnchorSelectOptions( refreshed.anchors, '#' + newId );
+					previewAnchorInEditor( editor, matched.el );
+					renderSelectedAnchorBox(
+						newId,
+						false,
+						isIt ? 'Ancora aggiornata a "#' + newId + '" ed evidenziata nel documento.' : 'Anchor updated to "#' + newId + '" and highlighted.'
+					);
+				};
+
+				saveAnchorBtn.addEventListener( 'click', handleSaveSelectedAnchor );
+				inlineIdInput.addEventListener( 'keydown', function ( ev ) {
+					if ( ev.key === 'Enter' ) {
+						ev.preventDefault();
+						handleSaveSelectedAnchor();
+					}
+				} );
+
+				delAnchorBtn.addEventListener( 'click', function () {
+					if ( ! deleteConfirmActive ) {
+						deleteConfirmActive = true;
+						delAnchorBtn.textContent = isIt ? 'Conferma elimina' : 'Confirm delete';
+						return;
+					}
+					var deletedId = matched.id;
+					editor.undoManager.transact( function () {
+						if ( matched.isEmptyAnchor && ! matched.hasHref ) {
+							editor.dom.remove( matched.el, false );
+						} else if ( matched.tagName === 'a' && ! matched.hasHref ) {
+							editor.dom.remove( matched.el, true );
+						} else {
+							matched.el.removeAttribute( 'id' );
+							matched.el.removeAttribute( 'name' );
+							editor.dom.removeClass( matched.el, 'mce-item-anchor' );
+							if ( matched.el.getAttribute( 'class' ) === '' ) {
+								matched.el.removeAttribute( 'class' );
+							}
+						}
+					} );
+					notifyAnchorEditorChanged( editor );
+					var afterDelete = collectDocumentAnchors( editor );
+					updateTabButtons( afterDelete.anchors.length );
+					if ( targetInput.value === '#' + deletedId ) {
+						targetInput.value = '';
+						initialHref = '';
+					}
+					populateAnchorSelectOptions( afterDelete.anchors, targetInput.value );
+					renderSelectedAnchorBox( '', false );
+				} );
+			}
+
+			anchorSelect.addEventListener( 'change', function () {
+				if ( anchorSelect.value ) {
+					targetInput.value = anchorSelect.value;
+					initialHref = anchorSelect.value;
+					renderSelectedAnchorBox( anchorSelect.value.replace( /^#+/, '' ), true );
+				} else {
+					renderSelectedAnchorBox( '', false );
+				}
+			} );
+
+			if ( anchorSelect.value ) {
+				renderSelectedAnchorBox( anchorSelect.value.replace( /^#+/, '' ), !! editingLinkNode );
+			}
+
+			var textField = document.createElement( 'div' );
+			textField.className = 'mce-anchor-field';
+			var textLabel = document.createElement( 'label' );
+			textLabel.textContent = isIt ? 'Testo del link:' : 'Link text:';
+			var textInput = document.createElement( 'input' );
+			textInput.type = 'text';
+			textInput.className = 'mce-anchor-input';
+			textInput.value = initialLinkText;
+			textInput.placeholder = isIt ? 'Es. Vai alla sezione...' : 'e.g. Go to section...';
+			textField.appendChild( textLabel );
+			textField.appendChild( textInput );
+			bodyEl.appendChild( textField );
+
+			bodyEl.appendChild( errorBox );
+
+			var actionsRow = document.createElement( 'div' );
+			actionsRow.className = 'mce-anchor-form-actions';
+
+			if ( editingLinkNode ) {
+				var unlinkBtn = document.createElement( 'button' );
+				unlinkBtn.type = 'button';
+				unlinkBtn.className = 'mce-anchor-btn mce-anchor-btn--danger';
+				unlinkBtn.textContent = isIt ? 'Rimuovi Link' : 'Remove Link';
+				unlinkBtn.addEventListener( 'click', function () {
+					editor.undoManager.transact( function () {
+						editor.dom.remove( editingLinkNode, true );
+					} );
+					notifyAnchorEditorChanged( editor );
+					closeModal( true );
+				} );
+				actionsRow.appendChild( unlinkBtn );
+			}
+
+			var cancelBtn = document.createElement( 'button' );
+			cancelBtn.type = 'button';
+			cancelBtn.className = 'mce-anchor-btn';
+			cancelBtn.textContent = isIt ? 'Annulla' : 'Cancel';
+			cancelBtn.addEventListener( 'click', function () {
+				closeModal( true );
+			} );
+
+			var submitBtn = document.createElement( 'button' );
+			submitBtn.type = 'button';
+			submitBtn.className = 'mce-anchor-btn mce-anchor-btn--primary';
+			submitBtn.textContent = editingLinkNode ?
+				( isIt ? 'Aggiorna Link' : 'Update Link' ) :
+				( isIt ? 'Inserisci Link' : 'Insert Link' );
+
+			var submitLink = function () {
+				var hrefVal = ( targetInput.value || anchorSelect.value || '' ).trim();
+				if ( ! hrefVal ) {
+					errorBox.textContent = isIt ? 'Seleziona o inserisci una destinazione per il link.' : 'Select or enter a link target.';
+					errorBox.style.display = 'block';
+					return;
+				}
+				if ( hrefVal.indexOf( '#' ) !== 0 && ! /^[a-z][a-z0-9+.-]*:/i.test( hrefVal ) && hrefVal.indexOf( '/' ) !== 0 ) {
+					hrefVal = '#' + normalizeAnchorIdValue( hrefVal );
+				}
+				var textVal = ( textInput.value || '' ).trim() || hrefVal;
+
+				closeModal( false );
+				restoreBookmark();
+
+				editor.undoManager.transact( function () {
+					if ( editingLinkNode && editingLinkNode.isConnected ) {
+						editor.dom.setAttrib( editingLinkNode, 'href', hrefVal );
+						// Pulizia da eventuale bug precedente: il link NON deve avere lo stesso id duplicato dell'ancora target
+						var oldIdAttr = editingLinkNode.getAttribute( 'id' );
+						if ( oldIdAttr && hrefVal === '#' + oldIdAttr ) {
+							editingLinkNode.removeAttribute( 'id' );
+							editor.dom.removeClass( editingLinkNode, 'mce-item-anchor' );
+							if ( editingLinkNode.getAttribute( 'class' ) === '' ) {
+								editingLinkNode.removeAttribute( 'class' );
+							}
+						}
+						editingLinkNode.textContent = textVal;
+						editor.selection.select( editingLinkNode );
+					} else {
+						var html = editor.dom.createHTML( 'a', { href: hrefVal }, editor.dom.encode( textVal ) );
+						editor.insertContent( html );
+					}
+				} );
+				notifyAnchorEditorChanged( editor );
+			};
+
+			submitBtn.addEventListener( 'click', submitLink );
+			textInput.addEventListener( 'keydown', function ( ev ) {
+				if ( ev.key === 'Enter' ) {
+					ev.preventDefault();
+					submitLink();
+				}
+			} );
+
+			actionsRow.appendChild( cancelBtn );
+			actionsRow.appendChild( submitBtn );
+			bodyEl.appendChild( actionsRow );
+
+			window.setTimeout( function () {
+				try {
+					if ( ! targetInput.value ) {
+						targetInput.focus();
+					} else {
+						textInput.focus();
+						textInput.select();
+					}
+				} catch ( e ) {}
+			}, 15 );
+		}
+
+		function renderCreateTab() {
+			var state = collectDocumentAnchors( editor );
+			updateTabButtons( state.anchors.length );
+			bodyEl.innerHTML = '';
+
+			var idField = document.createElement( 'div' );
+			idField.className = 'mce-anchor-field';
+			var idLabel = document.createElement( 'label' );
+			idLabel.textContent = isIt ? 'Nome / ID nuova ancora (es. sezione-1):' : 'New anchor name / ID (e.g. section-1):';
+			var idInput = document.createElement( 'input' );
+			idInput.type = 'text';
+			idInput.className = 'mce-anchor-input';
+			idInput.placeholder = isIt ? 'es. privacy-policy' : 'e.g. privacy-policy';
+			if ( focusedAnchorId && ! blockParent ) {
+				idInput.value = focusedAnchorId;
+			}
+			var hint = document.createElement( 'p' );
+			hint.className = 'mce-anchor-hint';
+			hint.textContent = isIt ?
+				'Gli spazi verranno convertiti automaticamente in trattini (-). L\'ancora sarà visibile nell\'editor come badge ⚓ #id.' :
+				'Spaces are automatically converted to hyphens (-). The anchor will appear in the editor as an ⚓ #id badge.';
+			idField.appendChild( idLabel );
+			idField.appendChild( idInput );
+			idField.appendChild( hint );
+			bodyEl.appendChild( idField );
+
+			var attachToBlockCheckbox = null;
+			var canAttachToBlock = !! ( blockParent && ! blockParent.getAttribute( 'id' ) && blockParent.tagName && blockParent.tagName.toLowerCase() !== 'body' );
+			if ( canAttachToBlock ) {
+				var blockTag = blockParent.tagName.toLowerCase();
+				var attachLabel = document.createElement( 'label' );
+				attachLabel.className = 'mce-anchor-toggle-label';
+				attachToBlockCheckbox = document.createElement( 'input' );
+				attachToBlockCheckbox.type = 'checkbox';
+				attachToBlockCheckbox.checked = /^h[1-6]$/.test( blockTag );
+				var attachSpan = document.createElement( 'span' );
+				attachSpan.textContent = isIt ?
+					'Assegna l\'ancora direttamente al blocco corrente (<' + blockTag + '>) invece di inserire un segnaposto vuoto' :
+					'Assign anchor directly to current block (<' + blockTag + '>) instead of inserting an empty marker';
+				attachLabel.appendChild( attachToBlockCheckbox );
+				attachLabel.appendChild( attachSpan );
+				bodyEl.appendChild( attachLabel );
+			}
+
+			var errorBox = document.createElement( 'div' );
+			errorBox.className = 'mce-anchor-error';
+			errorBox.style.display = 'none';
+			bodyEl.appendChild( errorBox );
+
+			var actionsRow = document.createElement( 'div' );
+			actionsRow.className = 'mce-anchor-form-actions';
+
+			var cancelBtn = document.createElement( 'button' );
+			cancelBtn.type = 'button';
+			cancelBtn.className = 'mce-anchor-btn';
+			cancelBtn.textContent = isIt ? 'Annulla' : 'Cancel';
+			cancelBtn.addEventListener( 'click', function () {
+				closeModal( true );
+			} );
+
+			var createBtn = document.createElement( 'button' );
+			createBtn.type = 'button';
+			createBtn.className = 'mce-anchor-btn mce-anchor-btn--primary';
+			createBtn.textContent = isIt ? 'Inserisci Ancora' : 'Insert Anchor';
+
+			var submitCreate = function () {
+				var newId = normalizeAnchorIdValue( idInput.value );
+				if ( ! isValidAnchorId( newId ) ) {
+					errorBox.textContent = isIt ? 'Inserisci un ID valido per l\'ancora.' : 'Please enter a valid anchor ID.';
+					errorBox.style.display = 'block';
+					return;
+				}
+				var latestState = collectDocumentAnchors( editor );
+				var exists = latestState.anchors.some( function ( a ) {
+					return a.id === newId;
+				} );
+				if ( exists ) {
+					errorBox.textContent = isIt ? 'Esiste già un\'ancora con ID "#' + newId + '" nel documento.' : 'An anchor with ID "#' + newId + '" already exists.';
+					errorBox.style.display = 'block';
+					return;
+				}
+
+				closeModal( false );
+				restoreBookmark();
+
+				var createdNode = null;
+				editor.undoManager.transact( function () {
+					if ( attachToBlockCheckbox && attachToBlockCheckbox.checked && blockParent && blockParent.isConnected ) {
+						editor.dom.setAttrib( blockParent, 'id', newId );
+						createdNode = blockParent;
+					} else {
+						if ( editor.selection && typeof editor.selection.isCollapsed === 'function' && ! editor.selection.isCollapsed() ) {
+							editor.selection.collapse( true );
+						}
+						var anchorHtml = editor.dom.createHTML( 'a', {
+							id: newId,
+							'class': 'mce-item-anchor'
+						} );
+						editor.insertContent( anchorHtml );
+						var bodyNode = editor.getBody();
+						if ( bodyNode ) {
+							createdNode = bodyNode.querySelector( '[id="' + newId.replace( /["\\]/g, '\\$&' ) + '"]' );
+						}
+					}
+				} );
+
+				notifyAnchorEditorChanged( editor );
+				if ( createdNode ) {
+					jumpToAnchorElement( editor, createdNode );
+				}
+			};
+
+			createBtn.addEventListener( 'click', submitCreate );
+			idInput.addEventListener( 'keydown', function ( ev ) {
+				if ( ev.key === 'Enter' ) {
+					ev.preventDefault();
+					submitCreate();
+				}
+			} );
+
+			actionsRow.appendChild( cancelBtn );
+			actionsRow.appendChild( createBtn );
+			bodyEl.appendChild( actionsRow );
+
+			window.setTimeout( function () {
+				try {
+					idInput.focus();
+				} catch ( e ) {}
+			}, 15 );
+		}
+
+		function renderActiveTab() {
+			if ( activeTab === 'link' ) {
+				renderLinkTab();
+			} else if ( activeTab === 'create' ) {
+				renderCreateTab();
+			} else {
+				renderListTab();
+			}
+		}
+
+		tabListBtn.addEventListener( 'click', function () {
+			activeTab = 'list';
+			renderActiveTab();
+		} );
+		tabLinkBtn.addEventListener( 'click', function () {
+			activeTab = 'link';
+			renderActiveTab();
+		} );
+		tabCreateBtn.addEventListener( 'click', function () {
+			activeTab = 'create';
+			renderActiveTab();
+		} );
+
+		document.body.appendChild( overlay );
+		renderActiveTab();
+	}
+
+	function openLinkAnchorDialog( editor, options ) {
+		openAnchorManager( editor, options );
 	}
 
 	function syncTargetElement( editor ) {
@@ -1077,13 +2589,30 @@
 			try {
 				var blockEditor = window.wp.data.select( 'core/block-editor' );
 				if ( blockEditor ) {
-					var selectedBlock = blockEditor.getSelectedBlock();
-					if ( selectedBlock && selectedBlock.clientId ) {
+					var targetClientId = null;
+					if ( editor.id && editor.id.indexOf( 'editor-' ) === 0 ) {
+						var candidateId = editor.id.slice( 7 );
+						var candidateBlock = typeof blockEditor.getBlock === 'function' ? blockEditor.getBlock( candidateId ) : null;
+						if ( candidateBlock && candidateBlock.name === 'core/freeform' ) {
+							targetClientId = candidateId;
+						}
+					}
+					if ( ! targetClientId ) {
+						var selectedBlock = blockEditor.getSelectedBlock();
+						if ( selectedBlock && selectedBlock.clientId && selectedBlock.name === 'core/freeform' ) {
+							targetClientId = selectedBlock.clientId;
+						}
+					}
+					if ( targetClientId ) {
 						var content = editor.getContent();
-						window.wp.data.dispatch( 'core/block-editor' ).updateBlockAttributes(
-							selectedBlock.clientId,
-							{ content: content }
-						);
+						var currentBlock = typeof blockEditor.getBlock === 'function' ? blockEditor.getBlock( targetClientId ) : null;
+						var prevContent = currentBlock && currentBlock.attributes ? currentBlock.attributes.content : undefined;
+						if ( content !== prevContent ) {
+							window.wp.data.dispatch( 'core/block-editor' ).updateBlockAttributes(
+								targetClientId,
+								{ content: content }
+							);
+						}
 					}
 				}
 			} catch ( err2 ) {}
@@ -1257,13 +2786,13 @@
 				return false;
 			}
 
-			// Registra il pulsante e la voce di menu "Link ad ancora" / "Anchor link"
+			// Registra pulsante, voci di menu e scorciatoia per "Cerca / Link ancora"
 			editor.ui.registry.addToggleButton( 'link_anchor', {
-				text: isIt ? 'Link ad ancora' : 'Anchor link',
-				icon: 'bookmark',
-				tooltip: isIt ? 'Inserisci link ad un\'ancora presente nel documento (#ancora)' : 'Insert link to an anchor in the document (#anchor)',
+				text: isIt ? 'Cerca / Link ancora' : 'Find / Link anchor',
+				icon: 'search',
+				tooltip: isIt ? 'Cerca, visualizza, modifica o collega ancore nel documento (Ctrl+Shift+A)' : 'Search, view, edit or link anchors in document (Ctrl+Shift+A)',
 				onAction: function () {
-					openLinkAnchorDialog( editor );
+					openAnchorManager( editor );
 				},
 				onSetup: function ( buttonApi ) {
 					var nodeChangeHandler = function ( e ) {
@@ -1281,11 +2810,43 @@
 				}
 			} );
 
+			editor.ui.registry.addButton( 'find_anchors', {
+				text: isIt ? 'Cerca ancore' : 'Find anchors',
+				icon: 'search',
+				tooltip: isIt ? 'Cerca e gestisci tutte le ancore nel documento (Ctrl+Shift+A)' : 'Find and manage all anchors in document (Ctrl+Shift+A)',
+				onAction: function () {
+					openAnchorManager( editor, { tab: 'list' } );
+				}
+			} );
+
 			editor.ui.registry.addMenuItem( 'link_anchor', {
 				text: isIt ? 'Link ad ancora...' : 'Anchor link...',
-				icon: 'bookmark',
+				icon: 'link',
 				onAction: function () {
-					openLinkAnchorDialog( editor );
+					openAnchorManager( editor, { tab: 'link' } );
+				}
+			} );
+
+			editor.ui.registry.addMenuItem( 'find_anchors', {
+				text: isIt ? 'Trova e gestisci ancore...' : 'Find & manage anchors...',
+				icon: 'search',
+				shortcut: 'Meta+Shift+A',
+				onAction: function () {
+					openAnchorManager( editor, { tab: 'list' } );
+				}
+			} );
+
+			if ( typeof editor.addShortcut === 'function' ) {
+				editor.addShortcut( 'Meta+Shift+A', isIt ? 'Trova e gestisci ancore' : 'Find and manage anchors', function () {
+					openAnchorManager( editor, { tab: 'list' } );
+				} );
+			}
+
+			// Intercetta il comando mceAnchor (da CDN o tastiera) per aprire la nuova Gestione Ancore nella scheda Crea
+			editor.on( 'BeforeExecCommand', function ( e ) {
+				if ( e && typeof e.command === 'string' && e.command.toLowerCase() === 'mceanchor' ) {
+					e.preventDefault();
+					openAnchorManager( editor, { tab: 'create' } );
 				}
 			} );
 
@@ -1481,6 +3042,78 @@
 				} );
 			}
 
+			// Context toolbar rapida al clic su un'ancora o un link ad ancora (#)
+			function getSelectedAnchorTargetLink() {
+				var selNode = editor.selection ? editor.selection.getNode() : null;
+				if ( ! selNode || ! editor.dom ) {
+					return null;
+				}
+				var linkEl = editor.dom.getParent( selNode, 'a[href]' );
+				if ( linkEl ) {
+					var href = ( linkEl.getAttribute( 'href' ) || '' ).trim();
+					if ( href.indexOf( '#' ) === 0 && href.length > 1 ) {
+						return { linkEl: linkEl, targetId: href.substring( 1 ) };
+					}
+				}
+				return null;
+			}
+
+			editor.ui.registry.addButton( 'mce_anchor_ctx_goto', {
+				text: isIt ? 'Vai all\'ancora' : 'Go to anchor',
+				tooltip: isIt ? 'Scorri subito all\'ancora di destinazione nel documento' : 'Jump to target anchor in document',
+				onAction: function () {
+					var info = getSelectedAnchorTargetLink();
+					if ( ! info ) {
+						openAnchorManager( editor, { tab: 'list' } );
+						return;
+					}
+					var state = collectDocumentAnchors( editor );
+					var found = null;
+					for ( var ai = 0; ai < state.anchors.length; ai++ ) {
+						if ( state.anchors[ ai ].id === info.targetId ) {
+							found = state.anchors[ ai ];
+							break;
+						}
+					}
+					if ( found ) {
+						jumpToAnchorElement( editor, found.el );
+					} else {
+						openAnchorManager( editor, { tab: 'list' } );
+					}
+				}
+			} );
+
+			editor.ui.registry.addButton( 'mce_anchor_ctx_manage', {
+				icon: 'search',
+				text: isIt ? 'Modifica / Cerca ancore' : 'Edit / Find anchors',
+				tooltip: isIt ? 'Apri Gestione Ancore' : 'Open Anchor Manager',
+				onAction: function () {
+					var selNode = editor.selection ? editor.selection.getNode() : null;
+					var anchorTarget = ( selNode && editor.dom ) ? editor.dom.getParent( selNode, 'a.mce-item-anchor, span.mce-item-anchor, a[id]:not([href]), a[id][href=""], a[name]:not([href]), a[name][href=""]' ) : null;
+					if ( anchorTarget ) {
+						openAnchorManager( editor, { tab: 'list', editTarget: anchorTarget } );
+					} else {
+						openAnchorManager( editor );
+					}
+				}
+			} );
+
+			editor.ui.registry.addContextToolbar( 'anchoractions', {
+				predicate: function ( node ) {
+					if ( ! node || ! editor.dom ) {
+						return false;
+					}
+					if ( editor.dom.getParent( node, 'a.mce-item-anchor, span.mce-item-anchor, a[id]:not([href]), a[id][href=""], a[name]:not([href]), a[name][href=""], a[href^="#"]' ) ) {
+						return true;
+					}
+					var blockWithId = editor.dom.getParent( node, '[id]' );
+					return !! ( blockWithId && isValidAnchorId( blockWithId.getAttribute( 'id' ), blockWithId ) );
+				},
+				items: 'mce_anchor_ctx_goto mce_anchor_ctx_manage',
+				position: 'node',
+				scope: 'node'
+			} );
+
 			// Seleziona il nodo dell'ancora o del link al clic
 			editor.on( 'click', function ( e ) {
 				var anchorNode = editor.dom.getParent( e.target, 'a[href],a[name],a[id],.mce-item-anchor' );
@@ -1489,23 +3122,100 @@
 				}
 			} );
 
-			// Apri finestra di modifica quando si fa doppio clic su un link o un'ancora
+			// Apri finestra di gestione quando si fa doppio clic su un'ancora dedicata o un link ad ancora
 			editor.on( 'dblclick', function ( e ) {
-				if ( isAnchorElement( e.target ) ) {
+				var targetAnchor = editor.dom.getParent( e.target, 'a.mce-item-anchor, span.mce-item-anchor, a[id]:not([href]), a[id][href=""], a[name]:not([href]), a[name][href=""]' );
+				if ( targetAnchor ) {
 					e.preventDefault();
-					openLinkAnchorDialog( editor );
-				} else {
-					var normalLink = editor.dom.getParent( e.target, 'a[href]' );
-					if ( normalLink ) {
-						e.preventDefault();
-						editor.execCommand( 'mceLink' );
-					}
+					editor.selection.select( targetAnchor );
+					openAnchorManager( editor, { tab: 'list', editTarget: targetAnchor } );
+					return;
+				}
+				var anchorLink = editor.dom.getParent( e.target, 'a[href^="#"]' );
+				if ( anchorLink ) {
+					e.preventDefault();
+					editor.selection.select( anchorLink );
+					openAnchorManager( editor, { tab: 'link' } );
+					return;
+				}
+				var normalLink = editor.dom.getParent( e.target, 'a[href]' );
+				if ( normalLink ) {
+					e.preventDefault();
+					editor.execCommand( 'mceLink' );
 				}
 			} );
 
-			// Pulizia automatica del throbber ad ogni evento chiave di caricamento
-			editor.on( 'init PostRender LoadContent', function () {
+			// Preserva e rende visibili tutte le ancore preesistenti già al caricamento del documento
+			editor.on( 'PreInit', function () {
+				try {
+					if ( editor.schema && typeof editor.schema.getElementRule === 'function' ) {
+						var aRule = editor.schema.getElementRule( 'a' );
+						if ( aRule ) {
+							aRule.removeEmpty = false;
+						}
+						var spanRule = editor.schema.getElementRule( 'span' );
+						if ( spanRule ) {
+							spanRule.removeEmpty = false;
+							spanRule.removeEmptyAttrs = false;
+						}
+					}
+
+					if ( editor.parser && typeof editor.parser.addNodeFilter === 'function' ) {
+						editor.parser.addNodeFilter( 'a,span', function ( nodes ) {
+							for ( var ni = 0; ni < nodes.length; ni++ ) {
+								var node = nodes[ ni ];
+								if ( ! node || typeof node.attr !== 'function' ) {
+									continue;
+								}
+								var nid = ( node.attr( 'id' ) || '' ).trim();
+								var nname = ( node.attr( 'name' ) || '' ).trim();
+								var nhref = node.attr( 'href' );
+								if ( node.name === 'a' ) {
+									if ( ( ! nhref || nhref === '' ) && isValidAnchorId( nid || nname ) ) {
+										var cls = node.attr( 'class' ) || '';
+										if ( ! /\bmce-item-anchor\b/.test( cls ) ) {
+											node.attr( 'class', cls ? ( cls + ' mce-item-anchor' ) : 'mce-item-anchor' );
+											node.attr( 'data-mce-auto-anchor', '1' );
+										}
+									}
+								} else if ( node.name === 'span' && isValidAnchorId( nid ) && ! node.firstChild ) {
+									var scls = node.attr( 'class' ) || '';
+									if ( ! /\bmce-item-anchor\b/.test( scls ) ) {
+										node.attr( 'class', scls ? ( scls + ' mce-item-anchor' ) : 'mce-item-anchor' );
+										node.attr( 'data-mce-auto-anchor', '1' );
+									}
+								}
+							}
+						} );
+					}
+
+					if ( editor.serializer && typeof editor.serializer.addNodeFilter === 'function' ) {
+						editor.serializer.addNodeFilter( 'a,span', function ( nodes ) {
+							for ( var si = 0; si < nodes.length; si++ ) {
+								var snode = nodes[ si ];
+								if ( ! snode || typeof snode.attr !== 'function' ) {
+									continue;
+								}
+								if ( snode.attr( 'data-mce-auto-anchor' ) === '1' ) {
+									snode.attr( 'data-mce-auto-anchor', null );
+									var scls = ( snode.attr( 'class' ) || '' ).replace( /\bmce-item-anchor\b/g, '' ).replace( /\s+/g, ' ' ).trim();
+									snode.attr( 'class', scls || null );
+								}
+							}
+						} );
+					}
+				} catch ( errPreInit ) {}
+			} );
+
+			// Pulizia automatica del throbber, stili inline ancore e applicazione preferenza badge ancore
+			editor.on( 'init PostRender LoadContent SetContent', function () {
 				clearThrobber();
+				ensureInlineAnchorStyles( editor );
+				applyAnchorBadgesVisibility( editor );
+				window.setTimeout( function () {
+					ensureInlineAnchorStyles( editor );
+					applyAnchorBadgesVisibility( editor );
+				}, 50 );
 				window.setTimeout( clearThrobber, 100 );
 				window.setTimeout( clearThrobber, 500 );
 				window.setTimeout( clearThrobber, 1000 );
@@ -1514,6 +3224,8 @@
 			// Integrazione avanzata con i popup / modal di Gutenberg
 			editor.on( 'init', function () {
 				clearThrobber();
+				ensureInlineAnchorStyles( editor );
+				applyAnchorBadgesVisibility( editor );
 				try {
 					initialContent = editor.getContent();
 				} catch ( e ) {
@@ -1523,7 +3235,9 @@
 				if ( typeof editor.setDirty === 'function' ) {
 					editor.setDirty( false );
 				}
-				syncTargetElement( editor );
+				if ( ! editor.inline ) {
+					syncTargetElement( editor );
+				}
 
 				var checkModal = function () {
 					var container = typeof editor.getContainer === 'function' ? editor.getContainer() : null;
@@ -1538,8 +3252,29 @@
 					}
 
 					if ( modalFrame ) {
-						// Aggiunge il pulsante primario "Salva" / "Save" nella header del popup Gutenberg
 						var header = modalFrame.querySelector( '.components-modal__header' );
+						if ( header && ! header.querySelector( '.mce-modal-header-anchors-btn' ) ) {
+							var anchorsBtn = document.createElement( 'button' );
+							anchorsBtn.type = 'button';
+							anchorsBtn.className = 'components-button is-secondary mce-modal-header-anchors-btn';
+							anchorsBtn.textContent = isIt ? '🔍 Cerca ancore' : '🔍 Find anchors';
+							anchorsBtn.title = isIt ? 'Trova, evidenzia e modifica le ancore nel contenuto (Ctrl+Shift+A)' : 'Find, highlight and edit anchors in content (Ctrl+Shift+A)';
+
+							anchorsBtn.addEventListener( 'click', function ( e ) {
+								e.preventDefault();
+								e.stopPropagation();
+								openAnchorManager( editor, { tab: 'list' } );
+							} );
+
+							var existingSaveOrClose = header.querySelector( '.mce-modal-header-save-btn, button.components-modal__close-button, button[aria-label*="Close"], button[aria-label*="Chiudi"], .components-button.has-icon' );
+							if ( existingSaveOrClose ) {
+								header.insertBefore( anchorsBtn, existingSaveOrClose );
+							} else {
+								header.appendChild( anchorsBtn );
+							}
+						}
+
+						// Aggiunge il pulsante primario "Salva" / "Save" nella header del popup Gutenberg
 						if ( header && ! header.querySelector( '.mce-modal-header-save-btn' ) ) {
 							var saveBtn = document.createElement( 'button' );
 							saveBtn.type = 'button';
@@ -1642,7 +3377,7 @@
 						};
 
 						Array.prototype.forEach.call( closeTargets, function ( btn ) {
-							if ( btn.classList.contains( 'mce-modal-header-save-btn' ) ) {
+							if ( btn.classList.contains( 'mce-modal-header-save-btn' ) || btn.classList.contains( 'mce-modal-header-anchors-btn' ) ) {
 								return;
 							}
 							if ( btn.getAttribute( 'aria-label' ) && btn.getAttribute( 'aria-label' ).toLowerCase().indexOf( 'screen' ) !== -1 ) {
@@ -1670,6 +3405,34 @@
 				bindSaveAndSubmitGuards( editor );
 				scanForLockButtons( document.body );
 			} );
+
+			// Migliora il supporto ai link ancora anche dentro la finestra Anteprima di TinyMCE
+			if ( editor.windowManager && typeof editor.windowManager.open === 'function' && ! editor.windowManager._mcePreviewPatched ) {
+				var rawWindowOpen = editor.windowManager.open;
+				editor.windowManager.open = function ( spec, params ) {
+					if ( spec && spec.initialData && typeof spec.initialData.preview === 'string' && spec.title === 'Preview' ) {
+						var previewAnchorScript = '<script>(function(){document.addEventListener("click",function(ev){var a=ev.target&&ev.target.closest?ev.target.closest("a[href]"):null;if(!a)return;var href=(a.getAttribute("href")||"").trim();var hashIdx=href.indexOf("#");if(hashIdx===-1)return;var hash=href.slice(hashIdx+1);if(!hash)return;if(hashIdx>0){try{var baseEl=document.querySelector("base[href]");var resolved=new URL(href,baseEl?baseEl.href:location.href);var cur=new URL(baseEl?baseEl.href:location.href);if(resolved.origin!==cur.origin||resolved.pathname.replace(/\\/+$/,"")!==cur.pathname.replace(/\\/+$/,""))return;}catch(e){return;}}ev.preventDefault();if(ev.stopImmediatePropagation)ev.stopImmediatePropagation();var decoded=hash;try{decoded=decodeURIComponent(hash);}catch(e){}var candidates=[];document.querySelectorAll("[id]").forEach(function(el){var eid=el.getAttribute("id");if(eid===hash||eid===decoded)candidates.push(el);});var target=null;for(var i=0;i<candidates.length;i++){var c=candidates[i];var ch=(c.getAttribute("href")||"").trim();if(!(c.tagName==="A"&&(ch==="#"+hash||ch==="#"+decoded))){target=c;break;}}if(!target){var named=document.querySelectorAll("[name]");for(var j=0;j<named.length;j++){var nm=named[j].getAttribute("name");if(nm===hash||nm===decoded){target=named[j];break;}}}if(!target&&candidates.length)target=candidates[0];if(target&&target.scrollIntoView)target.scrollIntoView({behavior:"smooth",block:"start"});},true);})();</' + 'script>';
+						var patchedHtml = spec.initialData.preview.replace( /<body([^>]*)>/i, function ( m, attrs ) {
+							if ( /\bclass\s*=\s*["'][^"']*["']/i.test( attrs ) ) {
+								attrs = attrs.replace( /\bclass\s*=\s*(["'])([^"']*)\1/i, 'class=$1$2 mce-hide-anchor-badges$1' );
+							} else {
+								attrs += ' class="mce-hide-anchor-badges"';
+							}
+							return '<body' + attrs + ' data-mce-preview="1">';
+						} );
+						if ( /<\/body>/i.test( patchedHtml ) ) {
+							patchedHtml = patchedHtml.replace( /<\/body>/i, previewAnchorScript + '</body>' );
+						} else {
+							patchedHtml += previewAnchorScript;
+						}
+						spec = Object.assign( {}, spec, {
+							initialData: Object.assign( {}, spec.initialData, { preview: patchedHtml } )
+						} );
+					}
+					return rawWindowOpen.call( this, spec, params );
+				};
+				editor.windowManager._mcePreviewPatched = true;
+			}
 
 			editor.on( 'OpenWindow', function () {
 				window.setTimeout( function () {
@@ -1714,11 +3477,14 @@
 			// Serializzazione (salvataggio / tab Testo): corregge il DOM clonato prima dell'output.
 			editor.on( 'PreProcess', function ( e ) {
 				mceNormalizeImageAlignment( e.node );
+				mceCleanTransientAnchorClasses( e.node );
 			} );
 
 			// Caricamento di contenuti esistenti e modifiche dal dialogo immagine (classe scelta dall'elenco).
 			editor.on( 'SetContent', function () {
 				mceNormalizeImageAlignment( editor.getBody() );
+				ensureInlineAnchorStyles( editor );
+				applyAnchorBadgesVisibility( editor );
 			} );
 			editor.on( 'ExecCommand', function ( e ) {
 				var c = ( e.command || '' ).toLowerCase();
@@ -1771,6 +3537,11 @@
 				if ( ! e.content ) {
 					return;
 				}
+				if ( e.content.indexOf( 'mce-anchor-flash' ) !== -1 || e.content.indexOf( 'mce-hide-anchor-badges' ) !== -1 ) {
+					e.content = e.content
+						.replace( /\b(?:mce-anchor-flash|mce-hide-anchor-badges)\b/g, '' )
+						.replace( /\sclass=["']\s*["']/gi, '' );
+				}
 				if ( e.content.indexOf( 'youtube' ) !== -1 || e.content.indexOf( 'youtu.be' ) !== -1 ) {
 					e.content = normalizeYoutubeIframeHtml( e.content );
 				}
@@ -1792,12 +3563,98 @@
 				window.wpActiveEditor = editor.id;
 			} );
 
+			// Shim di compatibilità per API TinyMCE 4 (addButton / addMenuItem) usate da alcuni plugin/blocchi legacy
+			if ( typeof editor.addButton !== 'function' && editor.ui && editor.ui.registry ) {
+				editor.addButton = function ( name, spec ) {
+					try {
+						if ( ! name || ! spec ) return;
+						var mapped = {
+							text: spec.text || '',
+							tooltip: spec.tooltip || spec.title || '',
+							icon: spec.icon || undefined,
+							onAction: function () {
+								if ( typeof spec.onclick === 'function' ) {
+									spec.onclick.call( this );
+								} else if ( typeof spec.onAction === 'function' ) {
+									spec.onAction.call( this );
+								} else if ( spec.cmd ) {
+									editor.execCommand( spec.cmd );
+								}
+							}
+						};
+						editor.ui.registry.addButton( name, mapped );
+					} catch ( errBtn ) {}
+				};
+			}
+
+			if ( typeof editor.addMenuItem !== 'function' && editor.ui && editor.ui.registry ) {
+				editor.addMenuItem = function ( name, spec ) {
+					try {
+						if ( ! name || ! spec ) return;
+						var mapped = {
+							text: spec.text || spec.title || name,
+							icon: spec.icon || undefined,
+							onAction: function () {
+								if ( typeof spec.onclick === 'function' ) {
+									spec.onclick.call( this );
+								} else if ( typeof spec.onAction === 'function' ) {
+									spec.onAction.call( this );
+								} else if ( spec.cmd ) {
+									editor.execCommand( spec.cmd );
+								}
+							}
+						};
+						editor.ui.registry.addMenuItem( name, mapped );
+					} catch ( errMenu ) {}
+				};
+			}
+
 			if ( typeof originalSetup === 'function' ) {
-				originalSetup( editor );
+				try {
+					originalSetup( editor );
+				} catch ( errSetup ) {
+					if ( window.console && typeof window.console.warn === 'function' ) {
+						window.console.warn( 'MCE setup callback error:', errSetup );
+					}
+				}
 			}
 		};
 
 		return config;
+	}
+
+	function syncWpEditorL10n() {
+		if ( typeof window.wpEditorL10n !== 'object' || ! window.wpEditorL10n ) {
+			window.wpEditorL10n = {};
+		}
+		if ( typeof window.wpEditorL10n.tinymce !== 'object' || ! window.wpEditorL10n.tinymce ) {
+			window.wpEditorL10n.tinymce = {};
+		}
+		if ( settings.editorBaseUrl ) {
+			window.wpEditorL10n.tinymce.baseURL = settings.editorBaseUrl;
+			window.wpEditorL10n.tinymce.suffix = '.min';
+		} else if ( ! window.wpEditorL10n.tinymce.suffix ) {
+			window.wpEditorL10n.tinymce.suffix = '.min';
+		}
+		if ( ! window.wpEditorL10n.tinymce.settings ) {
+			window.wpEditorL10n.tinymce.settings = {};
+		}
+	}
+
+	syncWpEditorL10n();
+
+	// Protegge overrideDefaults affinché Gutenberg (core/freeform) non reimposti base_url su /wp-includes/js/tinymce
+	if ( tinymce.EditorManager && typeof tinymce.EditorManager.overrideDefaults === 'function' && ! tinymce.EditorManager._mceOverrideWrapped ) {
+		var origOverrideDefaults = tinymce.EditorManager.overrideDefaults;
+		tinymce.EditorManager.overrideDefaults = function ( defaults ) {
+			var patched = Object.assign( {}, defaults || {} );
+			if ( settings.editorBaseUrl ) {
+				patched.base_url = settings.editorBaseUrl;
+				patched.suffix = '.min';
+			}
+			return origOverrideDefaults.call( this, patched );
+		};
+		tinymce.EditorManager._mceOverrideWrapped = true;
 	}
 
 	function wrapWpEditor( editorObj ) {
@@ -1808,7 +3665,7 @@
 		if ( typeof originalInit === 'function' ) {
 			editorObj.initialize = function ( id, userSettings ) {
 				userSettings = userSettings || {};
-				if ( userSettings.tinymce ) {
+				if ( userSettings.tinymce && typeof userSettings.tinymce === 'object' ) {
 					delete userSettings.tinymce.toolbar1;
 					delete userSettings.tinymce.toolbar2;
 					delete userSettings.tinymce.toolbar3;
@@ -1821,79 +3678,135 @@
 		editorObj._modernMceWrapped = true;
 	}
 
-	// Shim e wrapper per window.wp.oldEditor e window.wp.editor usati da Gutenberg e dai blocchi "Editor classico"
-	if ( typeof window.wp === 'undefined' ) {
-		window.wp = {};
-	}
-	if ( typeof window.wp.oldEditor === 'undefined' ) {
-		window.wp.oldEditor = {
-			initialize: function ( id, userSettings ) {
-				userSettings = userSettings || {};
-				var config = Object.assign( {}, userSettings.tinymce || userSettings );
-				config.id = id;
-				if ( ! config.target && ! config.selector && id ) {
-					var el = document.getElementById( id );
-					if ( el ) {
-						if ( el.value && typeof el.value === 'string' ) {
-							if ( /^\s*&lt;(?:p|div|table|ul|ol|h[1-6]|blockquote|iframe|section|article|a|em|strong|img)/i.test( el.value ) ) {
-								el.value = decodeEscapedHtml( el.value );
-							}
-						}
-						config.target = el;
-					} else {
-						config.selector = '#' + id;
-					}
-				}
-				return tinymce.init( config );
-			},
-			remove: function ( id ) {
-				if ( window.tinymce ) {
-					var ed = window.tinymce.get( id );
-					if ( ed ) {
-						ed.remove();
-					}
-				}
-			},
-			get: function ( id ) {
-				return window.tinymce ? window.tinymce.get( id ) : null;
-			},
-			getContent: function ( id ) {
-				if ( window.tinymce ) {
-					var ed = window.tinymce.get( id );
-					if ( ed ) {
-						return ed.getContent();
-					}
-				}
-				var el = document.getElementById( id );
-				return el ? el.value : '';
-			},
-			setContent: function ( id, content ) {
-				if ( typeof content === 'string' ) {
-					if ( /^\s*&lt;(?:p|div|table|ul|ol|h[1-6]|blockquote|iframe|section|article|a|em|strong|img)/i.test( content ) ) {
-						content = decodeEscapedHtml( content );
-					}
-				}
-				if ( window.tinymce ) {
-					var ed = window.tinymce.get( id );
-					if ( ed ) {
-						return ed.setContent( content );
-					}
-				}
-				var el = document.getElementById( id );
-				if ( el ) {
-					el.value = content;
+	var legacyEditorApi = {
+		initialize: function ( id, userSettings ) {
+			userSettings = userSettings || {};
+			if ( userSettings.tinymce === false ) {
+				return;
+			}
+			var rawTinymce = ( userSettings.tinymce && typeof userSettings.tinymce === 'object' )
+				? userSettings.tinymce
+				: ( ( typeof userSettings === 'object' && ! userSettings.tinymce ) ? userSettings : {} );
+			var config = Object.assign( {}, rawTinymce );
+			config.id = id;
+			if ( window.tinymce && id ) {
+				var existing = window.tinymce.get( id );
+				if ( existing ) {
+					try {
+						existing.remove();
+					} catch ( errRem ) {}
 				}
 			}
-		};
-	} else {
-		wrapWpEditor( window.wp.oldEditor );
+			if ( ! config.target && ! config.selector && id ) {
+				var el = document.getElementById( id );
+				if ( el ) {
+					if ( el.value && typeof el.value === 'string' ) {
+						if ( /^\s*&lt;(?:p|div|table|ul|ol|h[1-6]|blockquote|iframe|section|article|a|em|strong|img)/i.test( el.value ) ) {
+							el.value = decodeEscapedHtml( el.value );
+						}
+					}
+					config.target = el;
+				} else {
+					config.selector = '#' + id;
+				}
+			}
+			return tinymce.init( config );
+		},
+		remove: function ( id ) {
+			if ( window.tinymce ) {
+				var ed = window.tinymce.get( id );
+				if ( ed ) {
+					ed.remove();
+				}
+			}
+		},
+		get: function ( id ) {
+			return window.tinymce ? window.tinymce.get( id ) : null;
+		},
+		getContent: function ( id ) {
+			if ( window.tinymce ) {
+				var ed = window.tinymce.get( id );
+				if ( ed ) {
+					return ed.getContent();
+				}
+			}
+			var el = document.getElementById( id );
+			return el ? el.value : '';
+		},
+		setContent: function ( id, content ) {
+			if ( typeof content === 'string' ) {
+				if ( /^\s*&lt;(?:p|div|table|ul|ol|h[1-6]|blockquote|iframe|section|article|a|em|strong|img)/i.test( content ) ) {
+					content = decodeEscapedHtml( content );
+				}
+			}
+			if ( window.tinymce ) {
+				var ed = window.tinymce.get( id );
+				if ( ed ) {
+					return ed.setContent( content );
+				}
+			}
+			var el = document.getElementById( id );
+			if ( el ) {
+				el.value = content;
+			}
+		},
+		getDefaultSettings: function () {
+			var mceDefaults = ( window.wpEditorL10n && window.wpEditorL10n.tinymce && window.wpEditorL10n.tinymce.settings )
+				? Object.assign( {}, window.wpEditorL10n.tinymce.settings )
+				: {};
+			return {
+				tinymce: mceDefaults,
+				quicktags: {
+					buttons: 'strong,em,link,ul,ol,li,code'
+				}
+			};
+		}
+	};
+
+	function installLegacyApiMethods( targetObj ) {
+		if ( ! targetObj || typeof targetObj !== 'object' ) {
+			return;
+		}
+		if ( typeof targetObj.initialize !== 'function' ) {
+			targetObj.initialize = legacyEditorApi.initialize;
+		}
+		if ( typeof targetObj.remove !== 'function' ) {
+			targetObj.remove = legacyEditorApi.remove;
+		}
+		if ( typeof targetObj.get !== 'function' ) {
+			targetObj.get = legacyEditorApi.get;
+		}
+		if ( typeof targetObj.getContent !== 'function' ) {
+			targetObj.getContent = legacyEditorApi.getContent;
+		}
+		if ( typeof targetObj.setContent !== 'function' ) {
+			targetObj.setContent = legacyEditorApi.setContent;
+		}
+		if ( typeof targetObj.getDefaultSettings !== 'function' ) {
+			targetObj.getDefaultSettings = legacyEditorApi.getDefaultSettings;
+		}
+		wrapWpEditor( targetObj );
 	}
 
-	if ( typeof window.wp.editor === 'undefined' ) {
-		window.wp.editor = window.wp.oldEditor;
-	} else {
-		wrapWpEditor( window.wp.editor );
+	// Shim e wrapper per window.wp.oldEditor e window.wp.editor usati da Gutenberg e dai blocchi "Editor classico".
+	// Nota: in Gutenberg, l'inline script di WordPress su 'editor' esegue "window.wp.oldEditor = window.wp.editor;",
+	// quindi window.wp.oldEditor potrebbe già essere un oggetto (@wordpress/editor) privo di .initialize().
+	function ensureWpOldEditor() {
+		if ( typeof window.wp === 'undefined' ) {
+			window.wp = {};
+		}
+		if ( typeof window.wp.oldEditor !== 'object' || ! window.wp.oldEditor ) {
+			window.wp.oldEditor = {};
+		}
+		installLegacyApiMethods( window.wp.oldEditor );
+
+		if ( typeof window.wp.editor !== 'object' || ! window.wp.editor ) {
+			window.wp.editor = {};
+		}
+		installLegacyApiMethods( window.wp.editor );
 	}
+
+	ensureWpOldEditor();
 
 	// Intercetta tinymce.init per garantire che qualsiasi inizializzazione
 	// (anche dai blocchi Gutenberg) sia sanificata per TinyMCE moderno
@@ -1943,10 +3856,16 @@
 		} );
 	}
 
-	if ( document.readyState === 'loading' ) {
-		document.addEventListener( 'DOMContentLoaded', initAll );
-	} else {
+	function onDomReady() {
+		syncWpEditorL10n();
+		ensureWpOldEditor();
 		initAll();
+	}
+
+	if ( document.readyState === 'loading' ) {
+		document.addEventListener( 'DOMContentLoaded', onDomReady );
+	} else {
+		onDomReady();
 	}
 
 	/**
@@ -1963,7 +3882,10 @@
 		rescanTimer = window.setTimeout( initAll, 250 );
 	}
 
-	if ( 'MutationObserver' in window ) {
+	function startMutationObserver() {
+		if ( ! ( 'MutationObserver' in window ) || ! document.body ) {
+			return;
+		}
 		var observer = new MutationObserver( function ( mutations ) {
 			var hasNewNodes = mutations.some( function ( m ) {
 				return m.addedNodes && m.addedNodes.length > 0;
@@ -1975,6 +3897,12 @@
 		} );
 
 		observer.observe( document.body, { childList: true, subtree: true } );
+	}
+
+	if ( document.body ) {
+		startMutationObserver();
+	} else {
+		document.addEventListener( 'DOMContentLoaded', startMutationObserver );
 	}
 
 	// Aggiorna live il tema se l'utente cambia preferenza di sistema
