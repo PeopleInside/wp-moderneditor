@@ -49,6 +49,17 @@
 		return /^(?:https?:)?\/\/(?:www\.)?youtube(?:-nocookie)?\.com\/embed(?:[\/?]|$)/i.test( String( src || '' ).trim() );
 	}
 
+	function isYoutubeOrigin( origin ) {
+		try {
+			var url = new URL( origin );
+			return url.origin === origin && ( url.protocol === 'http:' || url.protocol === 'https:' ) && ! url.port &&
+				( url.hostname === 'youtube.com' || url.hostname === 'www.youtube.com' ||
+					url.hostname === 'youtube-nocookie.com' || url.hostname === 'www.youtube-nocookie.com' );
+		} catch ( e ) {
+			return false;
+		}
+	}
+
 	function isNocookieEmbed( src ) {
 		return /youtube-nocookie\.com/i.test( String( src || '' ) );
 	}
@@ -1298,7 +1309,7 @@
 			return;
 		}
 		var orig = String( evt.origin || '' );
-		if ( orig.indexOf( 'youtube.com' ) === -1 && orig.indexOf( 'youtube-nocookie.com' ) === -1 ) {
+		if ( ! isYoutubeOrigin( orig ) ) {
 			return;
 		}
 		var ctx = findContextByWindow( evt.source );
