@@ -181,6 +181,9 @@
 	function parseYoutubeUrl( url ) {
 		if ( ! url || typeof url !== 'string' ) return null;
 		var u = url.trim();
+		var isYtHost = /(?:https?:)?\/\/(?:www\.|m\.)?(?:youtube(?:-nocookie)?\.com|youtu\.be)\//i.test( u );
+		if ( ! isYtHost ) return null;
+
 		var videoId = '';
 		var shortMatch = u.match( /(?:https?:)?\/\/(?:www\.)?youtu\.be\/([a-zA-Z0-9_-]{11})/i );
 		if ( shortMatch ) {
@@ -191,12 +194,16 @@
 				videoId = vMatch[1];
 			} else {
 				var embedMatch = u.match( /(?:https?:)?\/\/(?:www\.|m\.)?youtube(?:-nocookie)?\.com\/(?:embed|v|shorts|live)\/([a-zA-Z0-9_-]{11})/i );
-				if ( embedMatch ) {
+				if ( embedMatch && embedMatch[1] !== 'videoseries' ) {
 					videoId = embedMatch[1];
 				}
 			}
 		}
-		if ( ! videoId ) return null;
+
+		var listMatch = u.match( /[?&#]list=([a-zA-Z0-9_-]+)/i );
+		var listId = listMatch ? listMatch[1] : '';
+
+		if ( ! videoId && ! listId ) return null;
 
 		var timeSeconds = 0;
 		var tMatch = u.match( /[?&#](?:t|start)=([a-zA-Z0-9]+)/i );
@@ -204,14 +211,15 @@
 			timeSeconds = parseTimeParam( tMatch[1] );
 		}
 
-		var embedUrl = 'https://www.youtube.com/embed/' + videoId;
+		var embedUrl = videoId
+			? 'https://www.youtube.com/embed/' + videoId
+			: 'https://www.youtube.com/embed/videoseries';
 		var params = [];
+		if ( listId ) {
+			params.push( 'list=' + listId );
+		}
 		if ( timeSeconds > 0 ) {
 			params.push( 'start=' + timeSeconds );
-		}
-		var listMatch = u.match( /[?&#]list=([a-zA-Z0-9_-]+)/i );
-		if ( listMatch ) {
-			params.push( 'list=' + listMatch[1] );
 		}
 		params = params.concat( collectYoutubePlayerParams( u ) );
 		if ( params.length > 0 ) {
@@ -220,6 +228,8 @@
 
 		return {
 			videoId: videoId,
+			listId: listId,
+			isPlaylist: !! listId,
 			startSeconds: timeSeconds,
 			embedUrl: embedUrl
 		};
@@ -254,11 +264,14 @@
 			if ( tMatch ) {
 				var seconds = parseTimeParam( tMatch[1] );
 				if ( seconds > 0 ) {
-					var cleaned = src.replace( /([?&])(?:t|start)=[a-zA-Z0-9]+(&?)/i, '$1' );
+					var hashPos = src.indexOf( '#' );
+					var baseSrc = hashPos === -1 ? src : src.slice( 0, hashPos );
+					var hashPart = hashPos === -1 ? '' : src.slice( hashPos );
+					var cleaned = baseSrc.replace( /([?&])(?:t|start)=[a-zA-Z0-9]+(&?)/i, '$1' );
 					cleaned = cleaned.replace( /[?&]$/, '' );
 					cleaned = cleaned.replace( /\?&|&&/, '&' );
 					var delim = cleaned.indexOf( '?' ) === -1 ? '?' : '&';
-					return prefix + cleaned + delim + 'start=' + seconds + suffix;
+					return prefix + cleaned + delim + 'start=' + seconds + hashPart + suffix;
 				}
 			}
 			return match;
@@ -349,6 +362,34 @@
 			content_css: isDark ? 'dark' : 'default',
 		};
 	}
+
+	function isWpAdminShellDark() {
+		try {
+			var selectors = [ '.interface-interface-skeleton', '.edit-post-header', '.editor-header', '#wpwrap', 'body' ];
+			for ( var i = 0; i < selectors.length; i++ ) {
+				var el = document.querySelector( selectors[ i ] );
+				if ( ! el ) continue;
+				var cs = window.getComputedStyle( el );
+				var parsed = parseCssColorStr( cs ? cs.backgroundColor : '' );
+				if ( parsed && parsed.a > 0.25 && relativeLuminance( parsed ) < 0.28 ) {
+					return true;
+				}
+			}
+		} catch ( e ) {}
+		return false;
+	}
+
+	function syncBodyDarkModeClass() {
+		var isDark = resolveTheme().skin === 'oxide-dark' || isWpAdminShellDark();
+		if ( document.documentElement && document.documentElement.classList ) {
+			document.documentElement.classList.toggle( 'mce-dark-mode-active', isDark );
+		}
+		if ( document.body && document.body.classList ) {
+			document.body.classList.toggle( 'mce-dark-mode-active', isDark );
+		}
+	}
+
+	syncBodyDarkModeClass();
 
 	var modernPlugins = [
 		'advlist', 'autolink', 'lists', 'link', 'image', 'charmap',
@@ -576,6 +617,7 @@
 	}
 
 	function sanitizeConfig( userConfig ) {
+		syncBodyDarkModeClass();
 		var theme = resolveTheme();
 		var editorHeight = settings.editorHeight ? parseInt( settings.editorHeight, 10 ) : 600;
 		if ( isNaN( editorHeight ) || editorHeight < 100 ) {
@@ -788,10 +830,20 @@
 		config.link_assume_external_targets = 'https';
 
 		var isDarkContentTheme = theme.skin === 'oxide-dark';
+		var playlistBorderColor = isDarkContentTheme ? 'rgba(30, 64, 175, 0.55)' : 'rgba(30, 58, 138, 0.32)';
+		var playlistBgColor = isDarkContentTheme ? 'rgba(15, 23, 42, 0.42)' : 'rgba(239, 246, 255, 0.6)';
 
 		config.content_style =
-			'.wp-embed-preview-block { margin: 1em 0; border: 1px dashed currentColor; opacity: 0.85; border-radius: 4px; padding: 4px; overflow: hidden; } ' +
-			'.wp-embed-preview-block iframe { max-width: 100%; } ' +
+			'.wp-embed-preview-block { margin: 1em 0; border: 1px dashed currentColor; opacity: 0.92; border-radius: 6px; padding: 6px; overflow: visible; } ' +
+			'.wp-embed-preview-block[data-wp-embed-playlist="1"] { opacity: 1; border: 1px solid ' + playlistBorderColor + '; border-left: 3px solid #1d4ed8; background: ' + playlistBgColor + '; padding: 8px; } ' +
+			'.wp-embed-playlist-badge, .mce-yt-editor-playlist-badge { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 8px 0; padding: 4px 10px; border-radius: 6px; border: 1px solid rgba(30,64,175,0.45); border-left: 3px solid #1d4ed8; background: #0f172a; color: #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 12px; line-height: 1.35; font-weight: 600; user-select: none; } ' +
+			'.mce-preview-object .mce-yt-editor-playlist-badge { position: relative; z-index: 3; display: inline-flex; margin: 0 0 6px 0; } ' +
+			'.wp-embed-playlist-badge__icon { color: #60a5fa; font-size: 13px; } ' +
+			'.wp-embed-playlist-badge__sep { opacity: 0.5; } ' +
+			'.wp-embed-playlist-badge__sub { font-weight: 400; color: #93c5fd; } ' +
+			'.wp-embed-preview-block iframe { max-width: 100%; display: block; } ' +
+			'.mce-preview-object[data-mce-p-src*="list="], .mce-preview-object[data-mce-p-src*="videoseries"], .mce-preview-object[data-mce-p-src*="listType=playlist"], .mce-preview-object[data-mce-yt-playlist="1"] { position: relative; display: inline-flex; flex-direction: column; align-items: flex-start; border: 1px solid ' + playlistBorderColor + ' !important; border-left: 3px solid #1d4ed8 !important; border-radius: 6px; padding: 6px; background: ' + playlistBgColor + '; } ' +
+			'iframe[data-mce-yt-playlist="1"], iframe[src*="list="], iframe[src*="videoseries"], iframe[src*="listType=playlist"] { border: 1px solid ' + playlistBorderColor + '; border-left: 3px solid #1d4ed8; border-radius: 4px; } ' +
 			'img.alignleft, .alignleft { float: left !important; margin: 0.5em 1.5em 0.5em 0 !important; max-width: 100%; height: auto; } ' +
 			'img.alignright, .alignright { float: right !important; margin: 0.5em 0 0.5em 1.5em !important; max-width: 100%; height: auto; } ' +
 			'img.aligncenter, .aligncenter { display: block !important; margin-left: auto !important; margin-right: auto !important; clear: both !important; max-width: 100%; height: auto; float: none !important; } ' +
@@ -1097,7 +1149,438 @@
 		if ( typeof root.querySelectorAll === 'function' ) {
 			var list = root.querySelectorAll( '.mce-anchor-flash, .mce-hide-anchor-badges' );
 			Array.prototype.forEach.call( list, cleanNode );
+			var dcList = root.querySelectorAll( '[data-mce-dc]' );
+			Array.prototype.forEach.call( dcList, function ( node ) {
+				node.removeAttribute( 'data-mce-dc' );
+			} );
+			var plList = root.querySelectorAll( '[data-mce-yt-playlist]' );
+			Array.prototype.forEach.call( plList, function ( node ) {
+				node.removeAttribute( 'data-mce-yt-playlist' );
+			} );
+			var plBadges = root.querySelectorAll( '.mce-yt-editor-playlist-badge' );
+			Array.prototype.forEach.call( plBadges, function ( node ) {
+				if ( node.parentNode ) {
+					node.parentNode.removeChild( node );
+				}
+			} );
 		}
+	}
+
+	function parseCssColorStr( str ) {
+		if ( ! str || typeof str !== 'string' ) {
+			return null;
+		}
+		var s = str.trim().toLowerCase();
+		if ( s === 'transparent' || s === 'none' ) {
+			return { r: 0, g: 0, b: 0, a: 0 };
+		}
+		var m = s.match( /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\/\s]+([\d.]+)%?)?\s*\)$/ );
+		if ( ! m ) {
+			return null;
+		}
+		var a = 1;
+		if ( m[4] !== undefined ) {
+			a = parseFloat( m[4] );
+			if ( s.indexOf( '%' ) !== -1 ) {
+				a = a / 100;
+			}
+		}
+		return {
+			r: Math.max( 0, Math.min( 255, Math.round( parseFloat( m[1] ) ) ) ),
+			g: Math.max( 0, Math.min( 255, Math.round( parseFloat( m[2] ) ) ) ),
+			b: Math.max( 0, Math.min( 255, Math.round( parseFloat( m[3] ) ) ) ),
+			a: Math.max( 0, Math.min( 1, isNaN( a ) ? 1 : a ) )
+		};
+	}
+
+	function blendRgbaOver( fg, bg ) {
+		var a = fg.a;
+		if ( a >= 0.999 ) {
+			return { r: fg.r, g: fg.g, b: fg.b, a: 1 };
+		}
+		if ( a <= 0.001 ) {
+			return bg;
+		}
+		return {
+			r: Math.round( fg.r * a + bg.r * ( 1 - a ) ),
+			g: Math.round( fg.g * a + bg.g * ( 1 - a ) ),
+			b: Math.round( fg.b * a + bg.b * ( 1 - a ) ),
+			a: 1
+		};
+	}
+
+	function relativeLuminance( rgb ) {
+		var srgb = [ rgb.r / 255, rgb.g / 255, rgb.b / 255 ].map( function ( c ) {
+			return c <= 0.03928 ? c / 12.92 : Math.pow( ( c + 0.055 ) / 1.055, 2.4 );
+		} );
+		return 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2];
+	}
+
+	function wcagContrastRatio( rgb1, rgb2 ) {
+		var l1 = relativeLuminance( rgb1 );
+		var l2 = relativeLuminance( rgb2 );
+		return ( Math.max( l1, l2 ) + 0.05 ) / ( Math.min( l1, l2 ) + 0.05 );
+	}
+
+	function rgbToHsl( r, g, b ) {
+		r /= 255;
+		g /= 255;
+		b /= 255;
+		var max = Math.max( r, g, b );
+		var min = Math.min( r, g, b );
+		var h = 0;
+		var s = 0;
+		var l = ( max + min ) / 2;
+		if ( max !== min ) {
+			var d = max - min;
+			s = l > 0.5 ? d / ( 2 - max - min ) : d / ( max + min );
+			switch ( max ) {
+				case r: h = ( g - b ) / d + ( g < b ? 6 : 0 ); break;
+				case g: h = ( b - r ) / d + 2; break;
+				case b: h = ( r - g ) / d + 4; break;
+			}
+			h /= 6;
+		}
+		return { h: h, s: s, l: l };
+	}
+
+	function hslToRgb( h, s, l ) {
+		function hue2rgb( p, q, t ) {
+			if ( t < 0 ) t += 1;
+			if ( t > 1 ) t -= 1;
+			if ( t < 1 / 6 ) return p + ( q - p ) * 6 * t;
+			if ( t < 1 / 2 ) return q;
+			if ( t < 2 / 3 ) return p + ( q - p ) * ( 2 / 3 - t ) * 6;
+			return p;
+		}
+		var r, g, b;
+		if ( s === 0 ) {
+			r = g = b = l;
+		} else {
+			var q = l < 0.5 ? l * ( 1 + s ) : l + s - l * s;
+			var p = 2 * l - q;
+			r = hue2rgb( p, q, h + 1 / 3 );
+			g = hue2rgb( p, q, h );
+			b = hue2rgb( p, q, h - 1 / 3 );
+		}
+		return {
+			r: Math.round( r * 255 ),
+			g: Math.round( g * 255 ),
+			b: Math.round( b * 255 ),
+			a: 1
+		};
+	}
+
+	function adjustColorForDarkCanvas( fgRgb, bgRgb, targetContrast ) {
+		var bgLum = relativeLuminance( bgRgb );
+		var hsl = rgbToHsl( fgRgb.r, fgRgb.g, fgRgb.b );
+		var isDarkBg = bgLum < 0.25;
+		var lo, hi, best = null, i, mid, candidate;
+
+		if ( isDarkBg ) {
+			lo = Math.max( hsl.l, 0.25 );
+			hi = 0.96;
+			for ( i = 0; i < 12; i++ ) {
+				mid = ( lo + hi ) / 2;
+				candidate = hslToRgb( hsl.h, hsl.s, mid );
+				if ( wcagContrastRatio( candidate, bgRgb ) >= targetContrast ) {
+					best = candidate;
+					hi = mid;
+				} else {
+					lo = mid;
+				}
+			}
+			return best || hslToRgb( hsl.h, Math.min( hsl.s, 0.35 ), 0.9 );
+		}
+
+		lo = 0.04;
+		hi = Math.min( hsl.l, 0.65 );
+		for ( i = 0; i < 12; i++ ) {
+			mid = ( lo + hi ) / 2;
+			candidate = hslToRgb( hsl.h, hsl.s, mid );
+			if ( wcagContrastRatio( candidate, bgRgb ) >= targetContrast ) {
+				best = candidate;
+				lo = mid;
+			} else {
+				hi = mid;
+			}
+		}
+		return best || { r: 17, g: 24, b: 39, a: 1 };
+	}
+
+	function hasDirectNonWhitespaceText( el ) {
+		var child = el.firstChild;
+		while ( child ) {
+			if ( child.nodeType === 3 && child.nodeValue && child.nodeValue.trim() !== '' ) {
+				return true;
+			}
+			child = child.nextSibling;
+		}
+		return false;
+	}
+
+	function getEffectiveElementBg( el, body, win, defaultBg ) {
+		var stack = [];
+		var cur = el;
+		while ( cur && cur.nodeType === 1 ) {
+			stack.push( cur );
+			if ( cur === body ) {
+				break;
+			}
+			cur = cur.parentElement;
+		}
+		var bg = defaultBg;
+		for ( var i = stack.length - 1; i >= 0; i-- ) {
+			var cs = win.getComputedStyle( stack[ i ] );
+			var parsed = parseCssColorStr( cs ? cs.backgroundColor : '' );
+			if ( parsed && parsed.a > 0.01 ) {
+				bg = blendRgbaOver( parsed, bg );
+			}
+		}
+		return bg;
+	}
+
+	function clearDarkContrastAdjustments( editor ) {
+		if ( ! editor ) return;
+		var doc = null;
+		var body = null;
+		try {
+			doc = editor.getDoc();
+			body = editor.getBody();
+		} catch ( e ) {}
+		var styleId = 'mce-dark-contrast-styles-' + String( editor.id || 'editor' ).replace( /[^a-zA-Z0-9_-]/g, '' );
+		if ( doc ) {
+			var oldStyle = doc.getElementById( styleId );
+			if ( oldStyle && oldStyle.parentNode ) {
+				oldStyle.parentNode.removeChild( oldStyle );
+			}
+		}
+		if ( body && body.querySelectorAll ) {
+			Array.prototype.forEach.call( body.querySelectorAll( '[data-mce-dc]' ), function ( el ) {
+				el.removeAttribute( 'data-mce-dc' );
+			} );
+		}
+	}
+
+	function applyDarkContrastAdjustments( editor ) {
+		if ( ! editor || typeof editor.getDoc !== 'function' || typeof editor.getBody !== 'function' ) {
+			return;
+		}
+		if ( resolveTheme().skin !== 'oxide-dark' ) {
+			clearDarkContrastAdjustments( editor );
+			return;
+		}
+
+		var doc = null;
+		var body = null;
+		try {
+			doc = editor.getDoc();
+			body = editor.getBody();
+		} catch ( errDoc ) {}
+		if ( ! doc || ! doc.head || ! body ) {
+			return;
+		}
+
+		var win = doc.defaultView || window;
+		var styleId = 'mce-dark-contrast-styles-' + String( editor.id || 'editor' ).replace( /[^a-zA-Z0-9_-]/g, '' );
+		var styleEl = doc.getElementById( styleId );
+
+		if ( styleEl ) {
+			styleEl.disabled = true;
+		}
+
+		var defaultDarkBg = { r: 34, g: 47, b: 62, a: 1 };
+		var bodyCs = win.getComputedStyle( body );
+		var parsedBodyBg = parseCssColorStr( bodyCs ? bodyCs.backgroundColor : '' );
+		var canvasBg = ( parsedBodyBg && parsedBodyBg.a > 0.05 )
+			? blendRgbaOver( parsedBodyBg, { r: 255, g: 255, b: 255, a: 1 } )
+			: defaultDarkBg;
+
+		// Non interviene se l'area di scrittura ha uno sfondo chiaro (es. blocco inline Gutenberg su tema chiaro)
+		if ( relativeLuminance( canvasBg ) >= 0.25 ) {
+			if ( styleEl ) {
+				styleEl.disabled = false;
+			}
+			clearDarkContrastAdjustments( editor );
+			return;
+		}
+
+		var colorTokenMap = {};
+		var tokenCounter = 0;
+		var scopeToken = String( editor.id || 'ed' ).replace( /[^a-zA-Z0-9_-]/g, '' );
+		var assignments = [];
+		var skippedSelector = 'script, style, iframe, svg, img, br, hr, [data-mce-bogus], [data-wp-embed-preview], .mce-preview-object, .mce-item-anchor';
+
+		var allEls = body.querySelectorAll( '*' );
+		Array.prototype.forEach.call( allEls, function ( el ) {
+			var tag = el.tagName ? el.tagName.toLowerCase() : '';
+			if ( tag === 'script' || tag === 'style' || tag === 'iframe' || tag === 'svg' || tag === 'img' || tag === 'br' || tag === 'hr' ) {
+				return;
+			}
+			if ( el.closest && el.closest( skippedSelector ) ) {
+				if ( el.hasAttribute( 'data-mce-dc' ) ) {
+					el.removeAttribute( 'data-mce-dc' );
+				}
+				return;
+			}
+
+			var hasExplicitColorAttr = el.hasAttribute( 'color' ) ||
+				( el.style && ( el.style.color || el.style.backgroundColor || el.style.background ) );
+			if ( ! hasExplicitColorAttr && ! hasDirectNonWhitespaceText( el ) ) {
+				if ( el.hasAttribute( 'data-mce-dc' ) ) {
+					el.removeAttribute( 'data-mce-dc' );
+				}
+				return;
+			}
+
+			var cs = win.getComputedStyle( el );
+			var fg = parseCssColorStr( cs ? cs.color : '' );
+			if ( ! fg || fg.a < 0.05 ) {
+				if ( el.hasAttribute( 'data-mce-dc' ) ) {
+					el.removeAttribute( 'data-mce-dc' );
+				}
+				return;
+			}
+
+			var effBg = getEffectiveElementBg( el, body, win, canvasBg );
+			var effFg = fg.a < 0.99 ? blendRgbaOver( fg, effBg ) : fg;
+			var ratio = wcagContrastRatio( effFg, effBg );
+
+			if ( ratio < 4.5 ) {
+				var adj = adjustColorForDarkCanvas( effFg, effBg, 4.8 );
+				var cssColor = 'rgb(' + adj.r + ', ' + adj.g + ', ' + adj.b + ')';
+				var token = colorTokenMap[ cssColor ];
+				if ( ! token ) {
+					token = scopeToken + '_' + ( tokenCounter++ );
+					colorTokenMap[ cssColor ] = token;
+				}
+				if ( el.getAttribute( 'data-mce-dc' ) !== token ) {
+					el.setAttribute( 'data-mce-dc', token );
+				}
+				assignments.push( token );
+			} else if ( el.hasAttribute( 'data-mce-dc' ) ) {
+				el.removeAttribute( 'data-mce-dc' );
+			}
+		} );
+
+		var rules = [];
+		Object.keys( colorTokenMap ).forEach( function ( cssColor ) {
+			var tok = colorTokenMap[ cssColor ];
+			rules.push( '[data-mce-dc="' + tok + '"] { color: ' + cssColor + ' !important; }' );
+		} );
+		var cssText = rules.join( '\n' );
+
+		if ( ! cssText ) {
+			if ( styleEl && styleEl.parentNode ) {
+				styleEl.parentNode.removeChild( styleEl );
+			}
+			return;
+		}
+
+		if ( ! styleEl ) {
+			styleEl = doc.createElement( 'style' );
+			styleEl.id = styleId;
+			styleEl.type = 'text/css';
+			doc.head.appendChild( styleEl );
+		}
+		if ( styleEl.textContent !== cssText ) {
+			styleEl.textContent = cssText;
+		}
+		styleEl.disabled = false;
+	}
+
+	function isYoutubePlaylistUrlStr( src ) {
+		if ( ! src || typeof src !== 'string' ) {
+			return false;
+		}
+		return /youtube(?:-nocookie)?\.com\/embed(?:\/videoseries\b|[\/?][^"'\s]*(?:[?&](?:amp;|#038;)?(?:list=[a-zA-Z0-9_-]+|listType=playlist|playlist=[a-zA-Z0-9_-]+)))/i.test( src ) ||
+			/(?:youtube(?:-nocookie)?\.com|youtu\.be)\/[^"'\s]*(?:[?&]list=[a-zA-Z0-9_-]+|\/playlist\?)/i.test( src );
+	}
+
+	function createEditorPlaylistBadgeNode( doc ) {
+		var isIt = settings.isItalian !== undefined ? !! settings.isItalian : ( ( document.documentElement.lang || navigator.language || '' ).toLowerCase().indexOf( 'it' ) === 0 );
+		var el = doc.createElement( 'span' );
+		el.className = 'mce-yt-editor-playlist-badge';
+		el.setAttribute( 'data-mce-bogus', 'all' );
+		el.setAttribute( 'contenteditable', 'false' );
+		el.style.cssText = 'display:inline-flex;align-items:center;gap:6px;margin:0 0 6px 0;padding:4px 10px;border-radius:6px;border:1px solid rgba(30,64,175,0.45);border-left:3px solid #1d4ed8;background:#0f172a;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12px;line-height:1.35;font-weight:600;user-select:none;';
+		el.innerHTML =
+			'<span class="wp-embed-playlist-badge__icon" aria-hidden="true" style="color:#60a5fa;font-size:13px;">☰</span>' +
+			'<span class="wp-embed-playlist-badge__title">' + ( isIt ? 'Playlist YouTube' : 'YouTube Playlist' ) + '</span>' +
+			'<span class="wp-embed-playlist-badge__sep" aria-hidden="true" style="opacity:0.5;">·</span>' +
+			'<span class="wp-embed-playlist-badge__sub" style="font-weight:400;color:#93c5fd;">' + ( isIt ? 'Contiene più video' : 'Multiple videos' ) + '</span>';
+		return el;
+	}
+
+	function tagPlaylistEmbedsInEditor( editor ) {
+		if ( ! editor || typeof editor.getBody !== 'function' ) {
+			return;
+		}
+		var doc = null;
+		var body = null;
+		try {
+			doc = editor.getDoc();
+			body = editor.getBody();
+		} catch ( e ) {}
+		if ( ! doc || ! body || ! body.querySelectorAll ) {
+			return;
+		}
+
+		// 1. Oggetti preview TinyMCE media (.mce-preview-object)
+		var objs = body.querySelectorAll( '.mce-preview-object' );
+		Array.prototype.forEach.call( objs, function ( obj ) {
+			var src = obj.getAttribute( 'data-mce-p-src' ) || '';
+			if ( ! src ) {
+				var innerFrame = obj.querySelector( 'iframe[src]' );
+				if ( innerFrame ) {
+					src = innerFrame.getAttribute( 'src' ) || '';
+				}
+			}
+			var existingBadge = obj.querySelector( ':scope > .mce-yt-editor-playlist-badge' );
+			if ( isYoutubePlaylistUrlStr( src ) ) {
+				if ( obj.getAttribute( 'data-mce-yt-playlist' ) !== '1' ) {
+					obj.setAttribute( 'data-mce-yt-playlist', '1' );
+				}
+				if ( ! existingBadge ) {
+					obj.insertBefore( createEditorPlaylistBadgeNode( doc ), obj.firstChild );
+				}
+			} else {
+				if ( obj.hasAttribute( 'data-mce-yt-playlist' ) ) {
+					obj.removeAttribute( 'data-mce-yt-playlist' );
+				}
+				if ( existingBadge && existingBadge.parentNode ) {
+					existingBadge.parentNode.removeChild( existingBadge );
+				}
+			}
+		} );
+
+		// 2. Iframe YouTube diretti fuori da .mce-preview-object e .wp-embed-preview-block
+		var frames = body.querySelectorAll( 'iframe[src]' );
+		Array.prototype.forEach.call( frames, function ( frame ) {
+			if ( frame.closest && frame.closest( '.mce-preview-object, .wp-embed-preview-block' ) ) {
+				return;
+			}
+			var src = frame.getAttribute( 'src' ) || '';
+			var prev = frame.previousElementSibling;
+			var hasBadge = prev && prev.classList && prev.classList.contains( 'mce-yt-editor-playlist-badge' );
+			if ( isYoutubePlaylistUrlStr( src ) ) {
+				if ( frame.getAttribute( 'data-mce-yt-playlist' ) !== '1' ) {
+					frame.setAttribute( 'data-mce-yt-playlist', '1' );
+				}
+				if ( ! hasBadge && frame.parentNode ) {
+					var badgeNode = createEditorPlaylistBadgeNode( doc );
+					badgeNode.style.display = 'inline-flex';
+					frame.parentNode.insertBefore( badgeNode, frame );
+				}
+			} else {
+				if ( frame.hasAttribute( 'data-mce-yt-playlist' ) ) {
+					frame.removeAttribute( 'data-mce-yt-playlist' );
+				}
+				if ( hasBadge && prev.parentNode ) {
+					prev.parentNode.removeChild( prev );
+				}
+			}
+		} );
 	}
 
 	function isValidAnchorId( id, el ) {
@@ -2679,14 +3162,25 @@
 				return true;
 			}
 
+			var darkContrastTimer = null;
+			var scheduleDarkContrast = function ( delay ) {
+				window.clearTimeout( darkContrastTimer );
+				darkContrastTimer = window.setTimeout( function () {
+					applyDarkContrastAdjustments( editor );
+					tagPlaylistEmbedsInEditor( editor );
+				}, typeof delay === 'number' ? delay : 140 );
+			};
+
 			// Sincronizzazione e tracciamento modifiche utente
 			editor.on( 'keyup change paste input undo redo', function () {
 				isContentDirty = true;
 				syncTargetElement( editor );
+				scheduleDarkContrast( 180 );
 			} );
 
 			editor.on( 'ExecCommand blur', function () {
 				syncTargetElement( editor );
+				scheduleDarkContrast( 80 );
 			} );
 
 			editor.on( 'remove detach BeforeUnload', function () {
@@ -3204,18 +3698,32 @@
 							}
 						} );
 					}
+					if ( editor.serializer && typeof editor.serializer.addAttributeFilter === 'function' ) {
+						editor.serializer.addAttributeFilter( 'data-mce-dc,data-mce-yt-playlist', function ( nodes ) {
+							for ( var ai = 0; ai < nodes.length; ai++ ) {
+								if ( nodes[ ai ] && typeof nodes[ ai ].attr === 'function' ) {
+									nodes[ ai ].attr( 'data-mce-dc', null );
+									nodes[ ai ].attr( 'data-mce-yt-playlist', null );
+								}
+							}
+						} );
+					}
 				} catch ( errPreInit ) {}
 			} );
 
-			// Pulizia automatica del throbber, stili inline ancore e applicazione preferenza badge ancore
+			// Pulizia automatica del throbber, stili inline ancore, contrasto dark mode e badge playlist
 			editor.on( 'init PostRender LoadContent SetContent', function () {
 				clearThrobber();
 				ensureInlineAnchorStyles( editor );
 				applyAnchorBadgesVisibility( editor );
+				tagPlaylistEmbedsInEditor( editor );
+				applyDarkContrastAdjustments( editor );
 				window.setTimeout( function () {
 					ensureInlineAnchorStyles( editor );
 					applyAnchorBadgesVisibility( editor );
-				}, 50 );
+					tagPlaylistEmbedsInEditor( editor );
+					applyDarkContrastAdjustments( editor );
+				}, 60 );
 				window.setTimeout( clearThrobber, 100 );
 				window.setTimeout( clearThrobber, 500 );
 				window.setTimeout( clearThrobber, 1000 );
@@ -3406,11 +3914,18 @@
 				scanForLockButtons( document.body );
 			} );
 
-			// Migliora il supporto ai link ancora anche dentro la finestra Anteprima di TinyMCE
+			// Migliora il supporto ai link ancora e al dark mode dentro la finestra Anteprima di TinyMCE
 			if ( editor.windowManager && typeof editor.windowManager.open === 'function' && ! editor.windowManager._mcePreviewPatched ) {
 				var rawWindowOpen = editor.windowManager.open;
 				editor.windowManager.open = function ( spec, params ) {
 					if ( spec && spec.initialData && typeof spec.initialData.preview === 'string' && spec.title === 'Preview' ) {
+						var isDarkPreview = resolveTheme().skin === 'oxide-dark';
+						var previewDarkStyle = isDarkPreview
+							? '<style id="mce-preview-dark-style">html,body{background-color:#222f3e !important;color:#f8fafc;}</style>'
+							: '';
+						var previewDarkContrastScript = isDarkPreview
+							? '<script>(function(){try{function p(s){var m=(s||"").trim().toLowerCase().match(/^rgba?\\(\\s*([\\d.]+)[,\\s]+([\\d.]+)[,\\s]+([\\d.]+)(?:[,\\/\\s]+([\\d.]+))?\\s*\\)$/);if(!m)return null;return{r:+m[1],g:+m[2],b:+m[3],a:m[4]!==undefined?+m[4]:1};}function bl(f,b){return f.a>=0.99?f:{r:Math.round(f.r*f.a+b.r*(1-f.a)),g:Math.round(f.g*f.a+b.g*(1-f.a)),b:Math.round(f.b*f.a+b.b*(1-f.a)),a:1};}function lum(c){return [c.r,c.g,c.b].reduce(function(acc,v,i){v/=255;v=v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);return acc+v*[0.2126,0.7152,0.0722][i];},0);}function cr(a,b){var x=lum(a),y=lum(b);return(Math.max(x,y)+0.05)/(Math.min(x,y)+0.05);}function r2h(r,g,b){r/=255;g/=255;b/=255;var mx=Math.max(r,g,b),mn=Math.min(r,g,b),h=0,s=0,l=(mx+mn)/2;if(mx!==mn){var d=mx-mn;s=l>0.5?d/(2-mx-mn):d/(mx+mn);h=(mx===r?(g-b)/d+(g<b?6:0):mx===g?(b-r)/d+2:(r-g)/d+4)/6;}return{h:h,s:s,l:l};}function h2r(h,s,l){function f(p,q,t){if(t<0)t+=1;if(t>1)t-=1;if(t<1/6)return p+(q-p)*6*t;if(t<1/2)return q;if(t<2/3)return p+(q-p)*(2/3-t)*6;return p;}if(s===0)return{r:Math.round(l*255),g:Math.round(l*255),b:Math.round(l*255),a:1};var q=l<0.5?l*(1+s):l+s-l*s,p=2*l-q;return{r:Math.round(f(p,q,h+1/3)*255),g:Math.round(f(p,q,h)*255),b:Math.round(f(p,q,h-1/3)*255),a:1};}function adj(f,b){var hsl=r2h(f.r,f.g,f.b),dark=lum(b)<0.25,lo=dark?Math.max(hsl.l,0.25):0.04,hi=dark?0.96:Math.min(hsl.l,0.65),best=null;for(var i=0;i<12;i++){var md=(lo+hi)/2,c=h2r(hsl.h,hsl.s,md);if(cr(c,b)>=4.8){best=c;if(dark)hi=md;else lo=md;}else{if(dark)lo=md;else hi=md;}}return best||(dark?{r:226,g:232,b:240}:{r:17,g:24,b:39});}var defBg={r:34,g:47,b:62,a:1};var els=document.body?document.body.querySelectorAll("*"):[];for(var k=0;k<els.length;k++){var el=els[k],tg=el.tagName;if(tg==="SCRIPT"||tg==="STYLE"||tg==="IFRAME"||tg==="SVG"||tg==="IMG")continue;var txt=false;for(var n=el.firstChild;n;n=n.nextSibling){if(n.nodeType===3&&n.nodeValue.trim()){txt=true;break;}}if(!txt)continue;var bg=defBg,st=[],cur=el;while(cur&&cur.nodeType===1){st.push(cur);if(cur===document.body)break;cur=cur.parentElement;}for(var j=st.length-1;j>=0;j--){var pb=p(getComputedStyle(st[j]).backgroundColor);if(pb&&pb.a>0.01)bg=bl(pb,bg);}var fg=p(getComputedStyle(el).color);if(!fg||fg.a<0.05)continue;var ef=fg.a<0.99?bl(fg,bg):fg;if(cr(ef,bg)<4.5){var nc=adj(ef,bg);el.style.setProperty("color","rgb("+nc.r+","+nc.g+","+nc.b+")","important");}}}catch(e){}})();</' + 'script>'
+							: '';
 						var previewAnchorScript = '<script>(function(){document.addEventListener("click",function(ev){var a=ev.target&&ev.target.closest?ev.target.closest("a[href]"):null;if(!a)return;var href=(a.getAttribute("href")||"").trim();var hashIdx=href.indexOf("#");if(hashIdx===-1)return;var hash=href.slice(hashIdx+1);if(!hash)return;if(hashIdx>0){try{var baseEl=document.querySelector("base[href]");var resolved=new URL(href,baseEl?baseEl.href:location.href);var cur=new URL(baseEl?baseEl.href:location.href);if(resolved.origin!==cur.origin||resolved.pathname.replace(/\\/+$/,"")!==cur.pathname.replace(/\\/+$/,""))return;}catch(e){return;}}ev.preventDefault();if(ev.stopImmediatePropagation)ev.stopImmediatePropagation();var decoded=hash;try{decoded=decodeURIComponent(hash);}catch(e){}var candidates=[];document.querySelectorAll("[id]").forEach(function(el){var eid=el.getAttribute("id");if(eid===hash||eid===decoded)candidates.push(el);});var target=null;for(var i=0;i<candidates.length;i++){var c=candidates[i];var ch=(c.getAttribute("href")||"").trim();if(!(c.tagName==="A"&&(ch==="#"+hash||ch==="#"+decoded))){target=c;break;}}if(!target){var named=document.querySelectorAll("[name]");for(var j=0;j<named.length;j++){var nm=named[j].getAttribute("name");if(nm===hash||nm===decoded){target=named[j];break;}}}if(!target&&candidates.length)target=candidates[0];if(target&&target.scrollIntoView)target.scrollIntoView({behavior:"smooth",block:"start"});},true);})();</' + 'script>';
 						var patchedHtml = spec.initialData.preview.replace( /<body([^>]*)>/i, function ( m, attrs ) {
 							if ( /\bclass\s*=\s*["'][^"']*["']/i.test( attrs ) ) {
@@ -3420,10 +3935,17 @@
 							}
 							return '<body' + attrs + ' data-mce-preview="1">';
 						} );
+						if ( previewDarkStyle ) {
+							if ( /<\/head>/i.test( patchedHtml ) ) {
+								patchedHtml = patchedHtml.replace( /<\/head>/i, previewDarkStyle + '</head>' );
+							} else {
+								patchedHtml = previewDarkStyle + patchedHtml;
+							}
+						}
 						if ( /<\/body>/i.test( patchedHtml ) ) {
-							patchedHtml = patchedHtml.replace( /<\/body>/i, previewAnchorScript + '</body>' );
+							patchedHtml = patchedHtml.replace( /<\/body>/i, previewAnchorScript + previewDarkContrastScript + '</body>' );
 						} else {
-							patchedHtml += previewAnchorScript;
+							patchedHtml += previewAnchorScript + previewDarkContrastScript;
 						}
 						spec = Object.assign( {}, spec, {
 							initialData: Object.assign( {}, spec.initialData, { preview: patchedHtml } )
@@ -3485,6 +4007,8 @@
 				mceNormalizeImageAlignment( editor.getBody() );
 				ensureInlineAnchorStyles( editor );
 				applyAnchorBadgesVisibility( editor );
+				tagPlaylistEmbedsInEditor( editor );
+				applyDarkContrastAdjustments( editor );
 			} );
 			editor.on( 'ExecCommand', function ( e ) {
 				var c = ( e.command || '' ).toLowerCase();
@@ -3492,6 +4016,8 @@
 					mceNormalizeImageAlignment( editor.getBody() );
 					syncTargetElement( editor );
 				}
+				tagPlaylistEmbedsInEditor( editor );
+				applyDarkContrastAdjustments( editor );
 			} );
 
 			editor.on( 'BeforeSetContent', function ( e ) {
@@ -3536,6 +4062,14 @@
 			editor.on( 'SaveContent', function ( e ) {
 				if ( ! e.content ) {
 					return;
+				}
+				if ( e.content.indexOf( 'mce-yt-editor-playlist-badge' ) !== -1 ) {
+					e.content = e.content.replace( /<(?:span|div)\b[^>]*class=["'][^"']*\bmce-yt-editor-playlist-badge\b[^"']*["'][^>]*>[\s\S]*?<\/(?:span|div)>/gi, '' );
+				}
+				if ( e.content.indexOf( 'data-mce-dc' ) !== -1 || e.content.indexOf( 'data-mce-yt-playlist' ) !== -1 ) {
+					e.content = e.content
+						.replace( /\s+data-mce-dc=["'][^"']*["']/gi, '' )
+						.replace( /\s+data-mce-yt-playlist=["'][^"']*["']/gi, '' );
 				}
 				if ( e.content.indexOf( 'mce-anchor-flash' ) !== -1 || e.content.indexOf( 'mce-hide-anchor-badges' ) !== -1 ) {
 					e.content = e.content
@@ -3856,10 +4390,131 @@
 		} );
 	}
 
+	function isDarkModeActiveNow() {
+		return !! ( document.body && document.body.classList && document.body.classList.contains( 'mce-dark-mode-active' ) );
+	}
+
+	function applyInlineDarkPopoverTheme( pop ) {
+		if ( ! pop ) {
+			return;
+		}
+		var dark = isDarkModeActiveNow();
+		var content = pop.querySelector( '.components-popover__content' ) || ( pop.classList.contains( 'components-popover__content' ) ? pop : null );
+		if ( dark ) {
+			pop.style.setProperty( '--wp-components-color-background', '#1e293b', 'important' );
+			pop.style.setProperty( '--wp-components-color-foreground', '#f1f5f9', 'important' );
+			if ( content ) {
+				content.style.setProperty( '--wp-components-color-background', '#1e293b', 'important' );
+				content.style.setProperty( '--wp-components-color-foreground', '#f1f5f9', 'important' );
+				content.style.setProperty( 'background-color', '#1e293b', 'important' );
+				content.style.setProperty( 'background-image', 'none', 'important' );
+				content.style.setProperty( 'color', '#f1f5f9', 'important' );
+				content.style.setProperty( 'border-color', '#334155', 'important' );
+			}
+		} else {
+			pop.style.removeProperty( '--wp-components-color-background' );
+			pop.style.removeProperty( '--wp-components-color-foreground' );
+			if ( content ) {
+				content.style.removeProperty( '--wp-components-color-background' );
+				content.style.removeProperty( '--wp-components-color-foreground' );
+				content.style.removeProperty( 'background-color' );
+				content.style.removeProperty( 'background-image' );
+				content.style.removeProperty( 'color' );
+				content.style.removeProperty( 'border-color' );
+			}
+		}
+	}
+
+	function isPreviewPopoverElement( pop ) {
+		if ( ! pop || ! pop.classList ) {
+			return false;
+		}
+		var cls = ( typeof pop.className === 'string' ) ? pop.className : '';
+		if ( /preview-dropdown|preview-popover|editor-post-preview/i.test( cls ) ) {
+			return true;
+		}
+		if ( pop.querySelector && pop.querySelector( '.editor-preview-dropdown__popover-content, .editor-preview-dropdown__button-resize, .edit-post-header-preview-button__button-resize, [class*="preview-dropdown"], [class*="preview-button"], [class*="editor-preview"], a[target^="wp-preview"], a[href*="preview=true"], a[href*="preview_id="], .editor-post-preview' ) ) {
+			return true;
+		}
+		if ( pop.querySelector && pop.querySelector( '[role="menuitemradio"], .components-menu-group' ) ) {
+			var txt = ( pop.textContent || '' ).toLowerCase();
+			if ( /\b(desktop|tablet|mobile|dispositivi mobili|anteprima|preview|viewport|stili responsive)\b/i.test( txt ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	function tagWpPreviewPopovers() {
+		if ( ! document.body || ! document.querySelectorAll ) {
+			return;
+		}
+		syncBodyDarkModeClass();
+		var popovers = document.querySelectorAll( '.components-popover, .components-dropdown__content' );
+		Array.prototype.forEach.call( popovers, function ( pop ) {
+			if ( pop.classList.contains( 'mce-wp-preview-popover' ) || isPreviewPopoverElement( pop ) ) {
+				pop.classList.add( 'mce-wp-preview-popover' );
+				applyInlineDarkPopoverTheme( pop );
+			}
+		} );
+	}
+
+	function tagGutenbergBlockPlaylistsInDoc( doc ) {
+		if ( ! doc || ! doc.querySelectorAll ) {
+			return;
+		}
+		var blocks = doc.querySelectorAll( '.wp-block-embed' );
+		Array.prototype.forEach.call( blocks, function ( block ) {
+			var isPl = false;
+			var iframe = block.querySelector( 'iframe[src]' );
+			if ( iframe && isYoutubePlaylistUrlStr( iframe.getAttribute( 'src' ) || '' ) ) {
+				isPl = true;
+			}
+			if ( ! isPl ) {
+				var input = block.querySelector( 'input.components-placeholder__input, input[type="url"]' );
+				if ( input && isYoutubePlaylistUrlStr( input.value || '' ) ) {
+					isPl = true;
+				}
+			}
+			if ( isPl ) {
+				block.classList.add( 'mce-wp-block-playlist' );
+			} else {
+				block.classList.remove( 'mce-wp-block-playlist' );
+			}
+		} );
+	}
+
+	function tagGutenbergBlockPlaylists() {
+		tagGutenbergBlockPlaylistsInDoc( document );
+		var canvasFrame = document.querySelector( 'iframe[name="editor-canvas"]' );
+		if ( canvasFrame ) {
+			try {
+				if ( canvasFrame.contentDocument ) {
+					tagGutenbergBlockPlaylistsInDoc( canvasFrame.contentDocument );
+				}
+			} catch ( e ) {}
+			if ( canvasFrame.dataset.mcePlWatched !== '1' ) {
+				canvasFrame.dataset.mcePlWatched = '1';
+				canvasFrame.addEventListener( 'load', function () {
+					try {
+						if ( canvasFrame.contentDocument ) {
+							tagGutenbergBlockPlaylistsInDoc( canvasFrame.contentDocument );
+						}
+					} catch ( errLoad ) {}
+				} );
+			}
+		}
+	}
+
 	function onDomReady() {
+		syncBodyDarkModeClass();
 		syncWpEditorL10n();
 		ensureWpOldEditor();
 		initAll();
+		tagWpPreviewPopovers();
+		tagGutenbergBlockPlaylists();
+		window.setTimeout( tagWpPreviewPopovers, 300 );
+		window.setTimeout( tagGutenbergBlockPlaylists, 500 );
 	}
 
 	if ( document.readyState === 'loading' ) {
@@ -3867,6 +4522,15 @@
 	} else {
 		onDomReady();
 	}
+
+	document.addEventListener( 'click', function ( ev ) {
+		var t = ev.target && ev.target.closest ? ev.target.closest( '.editor-preview-dropdown__toggle, .editor-post-preview, button[aria-label*="Anteprima" i], button[aria-label*="Preview" i], button[aria-label*="Visualizza" i]' ) : null;
+		if ( t ) {
+			window.setTimeout( tagWpPreviewPopovers, 0 );
+			window.setTimeout( tagWpPreviewPopovers, 40 );
+			window.setTimeout( tagWpPreviewPopovers, 150 );
+		}
+	}, true );
 
 	/**
 	 * Alcuni plugin (es. SiteOrigin Page Builder) creano le proprie
@@ -3887,16 +4551,33 @@
 			return;
 		}
 		var observer = new MutationObserver( function ( mutations ) {
-			var hasNewNodes = mutations.some( function ( m ) {
-				return m.addedNodes && m.addedNodes.length > 0;
-			} );
+			var hasNewNodes = false;
+			var hasPopoverAttr = false;
+			for ( var i = 0; i < mutations.length; i++ ) {
+				var m = mutations[ i ];
+				if ( m.addedNodes && m.addedNodes.length > 0 ) {
+					hasNewNodes = true;
+				}
+				if ( m.type === 'attributes' && m.target && m.target.classList && ( m.target.classList.contains( 'components-popover' ) || m.target.classList.contains( 'components-dropdown__content' ) ) ) {
+					hasPopoverAttr = true;
+				}
+			}
 			if ( hasNewNodes ) {
 				scheduleRescan();
 				scanForLockButtons( document.body );
+				tagWpPreviewPopovers();
+				tagGutenbergBlockPlaylists();
+			} else if ( hasPopoverAttr ) {
+				tagWpPreviewPopovers();
 			}
 		} );
 
-		observer.observe( document.body, { childList: true, subtree: true } );
+		observer.observe( document.body, {
+			childList: true,
+			subtree: true,
+			attributes: true,
+			attributeFilter: [ 'class', 'style' ]
+		} );
 	}
 
 	if ( document.body ) {
@@ -3909,6 +4590,7 @@
 	// e l'impostazione del plugin è "system".
 	if ( settings.darkMode === 'system' && window.matchMedia ) {
 		window.matchMedia( '(prefers-color-scheme: dark)' ).addEventListener( 'change', function () {
+			syncBodyDarkModeClass();
 			getEditorTargets().forEach( function ( textarea ) {
 				var editor = tinymce.get( textarea.id );
 				if ( ! editor || ! initialConfigs[ textarea.id ] ) {

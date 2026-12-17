@@ -579,11 +579,14 @@ class MCE_Editor {
 			$time_raw = strtolower( $t_match[1] );
 			$seconds  = $this->parse_time_to_seconds( $time_raw );
 			if ( $seconds > 0 ) {
-				$cleaned_src = preg_replace( '/([?&])(?:t|start)=[a-zA-Z0-9]+(&?)/i', '$1', $src );
-				$cleaned_src = rtrim( $cleaned_src, '?&' );
+				$hash_pos    = strpos( $src, '#' );
+				$base_src    = ( false === $hash_pos ) ? $src : substr( $src, 0, $hash_pos );
+				$hash_part   = ( false === $hash_pos ) ? '' : substr( $src, $hash_pos );
+				$cleaned_src = preg_replace( '/([?&])(?:t|start)=[a-zA-Z0-9]+(&?)/i', '$1', $base_src );
+				$cleaned_src = rtrim( (string) $cleaned_src, '?&' );
 				$cleaned_src = str_replace( array( '?&', '&&' ), array( '?', '&' ), $cleaned_src );
 				$delim       = ( false === strpos( $cleaned_src, '?' ) ) ? '?' : '&';
-				$new_src     = $cleaned_src . $delim . 'start=' . $seconds;
+				$new_src     = $cleaned_src . $delim . 'start=' . $seconds . $hash_part;
 				return $prefix . $new_src . $suffix;
 			}
 		}

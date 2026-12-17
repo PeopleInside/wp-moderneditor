@@ -4,7 +4,7 @@ Tags: tinymce, classic editor, gutenberg, dark mode, wysiwyg, editor
 Requires at least: 6.0
 Tested up to: 7.1.4
 Requires PHP: 7.4
-Stable tag: 1.4.9
+Stable tag: 1.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,12 @@ This software is provided "AS IS", without any warranty. While it has been teste
 You use this software entirely at your own risk. The authors and contributors are not liable for any damages, data loss, or unexpected behavior resulting from its use, modification, or distribution. Always review and test the code independently before deploying it in critical or production environments.
 
 == Changelog ==
+
+= 1.5.0 =
+* Fix: YouTube subtitles and automatic translation now activate strictly on videos with explicit `cc_lang_pref=<lang>` in the URL (and not `cc_load_policy=0`), actively preventing YouTube's browser-wide sticky caption setting from leaking onto normal embeds while preserving query parameters across WordPress oEmbed and enlarged video popups (e.g., PI Video Popup).
+* Improvement: enhanced Classic Editor dark mode readability for colored page text and light-highlighted blocks using non-destructive contrast adaptation (leaving saved post HTML untouched).
+* Fix: improved dark mode styling for TinyMCE's Preview modal, TinyMCE dropdown menus, Classic Block modal header, and the WordPress Preview dropdown menu (including WordPress 6.6+/6.7+ `editor-preview-dropdown__popover-content`) so they no longer appear bright white.
+* Feature: YouTube playlists (`list=...`, `/playlist?list=...`, `/embed/videoseries`, `listType=playlist`, `playlist=...`) now display a subtle dark-blue indicator in the editor and a discrete top-left playlist icon overlaid on published embeds (hidden while blocked behind cookie consent overlays, dimmed during playback and sharp on hover/open) with a dropdown track menu, real video titles preloaded before playback, and a refresh/retry button.
 
 = 1.4.9 =
 * Fix: resolved a JavaScript crash ("This block has encountered an error and cannot be previewed") when loading a page containing a Classic block (core/freeform) in the Gutenberg block editor. `window.wp.oldEditor` was overwritten by WordPress's inline compatibility script with `@wordpress/editor` (which lacks `.initialize()`), and `window.wpEditorL10n` / inline Classic block initialization now safely preserve TinyMCE 7/8 configuration and shims.
