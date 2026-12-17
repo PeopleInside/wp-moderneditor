@@ -85,6 +85,9 @@
 	function getYoutubeInfo( url ) {
 		if ( ! url || typeof url !== 'string' ) return null;
 		var u = url.trim();
+		var isYtHost = /(?:https?:)?\/\/(?:www\.|m\.)?(?:youtube(?:-nocookie)?\.com|youtu\.be)\//i.test( u );
+		if ( ! isYtHost ) return null;
+
 		var videoId = '';
 		var shortMatch = u.match( /(?:https?:)?\/\/(?:www\.)?youtu\.be\/([a-zA-Z0-9_-]{11})/i );
 		if ( shortMatch ) {
@@ -95,12 +98,16 @@
 				videoId = vMatch[1];
 			} else {
 				var embedMatch = u.match( /(?:https?:)?\/\/(?:www\.|m\.)?youtube(?:-nocookie)?\.com\/(?:embed|v|shorts|live)\/([a-zA-Z0-9_-]{11})/i );
-				if ( embedMatch ) {
+				if ( embedMatch && embedMatch[1] !== 'videoseries' ) {
 					videoId = embedMatch[1];
 				}
 			}
 		}
-		if ( ! videoId ) return null;
+
+		var listMatch = u.match( /[?&#]list=([a-zA-Z0-9_-]+)/i );
+		var listId = listMatch ? listMatch[1] : '';
+
+		if ( ! videoId && ! listId ) return null;
 
 		var timeSeconds = 0;
 		var tMatch = u.match( /[?&#](?:t|start)=([a-zA-Z0-9]+)/i );
@@ -108,14 +115,15 @@
 			timeSeconds = parseTimeParam( tMatch[1] );
 		}
 
-		var embedUrl = 'https://www.youtube.com/embed/' + videoId;
+		var embedUrl = videoId
+			? 'https://www.youtube.com/embed/' + videoId
+			: 'https://www.youtube.com/embed/videoseries';
 		var params = [];
+		if ( listId ) {
+			params.push( 'list=' + listId );
+		}
 		if ( timeSeconds > 0 ) {
 			params.push( 'start=' + timeSeconds );
-		}
-		var listMatch = u.match( /[?&#]list=([a-zA-Z0-9_-]+)/i );
-		if ( listMatch ) {
-			params.push( 'list=' + listMatch[1] );
 		}
 		params = params.concat( collectYoutubePlayerParams( u ) );
 		if ( params.length > 0 ) {
@@ -124,9 +132,24 @@
 
 		return {
 			videoId: videoId,
+			listId: listId,
+			isPlaylist: !! listId,
 			startSeconds: timeSeconds,
 			embedUrl: embedUrl
 		};
+	}
+
+	function extractUrlQueryParam( url, paramName ) {
+		var re = new RegExp( '[?&#](?:amp;)?' + paramName + '=([a-zA-Z0-9_,.-]+)', 'i' );
+		var m = String( url || '' ).match( re );
+		return m ? m[1] : '';
+	}
+
+	function appendQueryParamBeforeHash( url, key, val ) {
+		var hashIdx = url.indexOf( '#' );
+		var base = hashIdx === -1 ? url : url.slice( 0, hashIdx );
+		var hash = hashIdx === -1 ? '' : url.slice( hashIdx );
+		return base + ( base.indexOf( '?' ) === -1 ? '?' : '&' ) + key + '=' + val + hash;
 	}
 
 	/**
@@ -176,18 +199,27 @@
 				}
 			} );
 
-			if ( 'iframe' === el.tagName.toLowerCase() && ! el.hasAttribute( 'sandbox' ) ) {
-				el.setAttribute( 'sandbox', 'allow-scripts allow-same-origin allow-popups allow-presentation' );
+			if ( 'iframe' === el.tagName.toLowerCase() ) {
+				if ( ! el.hasAttribute( 'sandbox' ) ) {
+					el.setAttribute( 'sandbox', 'allow-scripts allow-same-origin allow-popups allow-presentation' );
+				}
 
-				// Se l'URL originale ha un timestamp YouTube, assicurati che il src usi start=SECONDI
-				if ( ytInfo && ytInfo.startSeconds > 0 ) {
+				if ( ytInfo ) {
 					var currentSrc = el.getAttribute( 'src' ) || '';
 					if ( currentSrc.indexOf( 'youtube' ) !== -1 || currentSrc.indexOf( 'youtu.be' ) !== -1 ) {
-						if ( currentSrc.indexOf( 'start=' ) === -1 ) {
-							var cleaned = currentSrc.replace( /([?&])t=[a-zA-Z0-9]+(&?)/i, '$1' );
-							cleaned = cleaned.replace( /[?&]$/, '' );
-							cleaned += ( cleaned.indexOf( '?' ) === -1 ? '?' : '&' ) + 'start=' + ytInfo.startSeconds;
-							el.setAttribute( 'src', cleaned );
+						var updatedSrc = currentSrc;
+						if ( ytInfo.startSeconds > 0 && ! /[?&]start=/i.test( updatedSrc ) ) {
+							updatedSrc = updatedSrc.replace( /([?&])t=[a-zA-Z0-9]+(&?)/i, '$1' ).replace( /[?&]$/, '' );
+							updatedSrc = appendQueryParamBeforeHash( updatedSrc, 'start', String( ytInfo.startSeconds ) );
+						}
+						[ 'list', 'cc_lang_pref', 'cc_load_policy', 'hl' ].forEach( function ( paramKey ) {
+							var origVal = extractUrlQueryParam( originalUrl, paramKey );
+							if ( origVal && ! new RegExp( '[?&]' + paramKey + '=', 'i' ).test( updatedSrc ) ) {
+								updatedSrc = appendQueryParamBeforeHash( updatedSrc, paramKey, origVal );
+							}
+						} );
+						if ( updatedSrc !== currentSrc ) {
+							el.setAttribute( 'src', updatedSrc );
 						}
 					}
 				}
@@ -278,15 +310,27 @@
 			}
 
 			matches.forEach( function ( match ) {
-				var parent = match.node.parentElement;
-				if ( ! parent || parent.dataset.wpEmbedPreview === '1' ) {
+				var targetBlock = match.node.parentElement;
+				if ( ! targetBlock ) {
+					return;
+				}
+				// Se TinyMCE autolink ha avvolto l'URL in <p><a href="...">url</a></p>, sostituisci l'intero <p>.
+				if (
+					targetBlock.tagName === 'A' &&
+					targetBlock.parentElement &&
+					targetBlock.parentElement.tagName === 'P' &&
+					targetBlock.parentElement.textContent.trim() === match.url
+				) {
+					targetBlock = targetBlock.parentElement;
+				}
+				if ( targetBlock.dataset.wpEmbedPreview === '1' ) {
 					return;
 				}
 				if ( editor.dom && editor.dom.getParent( match.node, '.wp-embed-preview-block' ) ) {
 					return;
 				}
 				// Solo se il paragrafo contiene ESCLUSIVAMENTE l'URL (niente altro testo).
-				if ( parent.textContent.trim() !== match.url ) {
+				if ( targetBlock.textContent.trim() !== match.url ) {
 					return;
 				}
 
@@ -297,7 +341,7 @@
 				}
 
 				if ( cache[ url ] ) {
-					renderPreview( parent, url, cache[ url ] );
+					renderPreview( targetBlock, url, cache[ url ] );
 					return;
 				}
 
@@ -305,10 +349,32 @@
 					var safeHtml = html ? sanitizeEmbedHtml( html, url ) : '';
 					cache[ url ] = safeHtml || false;
 					if ( safeHtml ) {
-						renderPreview( parent, url, safeHtml );
+						renderPreview( targetBlock, url, safeHtml );
 					}
 				} );
 			} );
+		}
+
+		function isYoutubePlaylistPreview( url, html ) {
+			var ytInfo = getYoutubeInfo( url );
+			if ( ytInfo && ytInfo.isPlaylist ) {
+				return true;
+			}
+			return /youtube(?:-nocookie)?\.com\/embed(?:\/videoseries\b|[\/?][^"'\s]*(?:[?&](?:amp;|#038;)?(?:list=[a-zA-Z0-9_-]+|listType=playlist|playlist=[a-zA-Z0-9_-]+)))/i.test( String( html || '' ) );
+		}
+
+		function buildPlaylistBadgeHtml() {
+			var isIt = settings.isItalian !== undefined
+				? !! settings.isItalian
+				: ( ( document.documentElement.lang || navigator.language || '' ).toLowerCase().indexOf( 'it' ) === 0 );
+			var title = isIt ? 'Playlist YouTube' : 'YouTube Playlist';
+			var sub = isIt ? 'Contiene più video' : 'Multiple videos';
+			return '<div class="wp-embed-playlist-badge" contenteditable="false" style="display:inline-flex;align-items:center;gap:6px;margin:0 0 8px 0;padding:4px 10px;border-radius:6px;border:1px solid rgba(30,64,175,0.45);border-left:3px solid #1d4ed8;background:#0f172a;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12px;line-height:1.35;font-weight:600;user-select:none;">' +
+				'<span class="wp-embed-playlist-badge__icon" aria-hidden="true" style="color:#60a5fa;font-size:13px;">☰</span>' +
+				'<span class="wp-embed-playlist-badge__title">' + title + '</span>' +
+				'<span class="wp-embed-playlist-badge__sep" aria-hidden="true" style="opacity:0.5;">·</span>' +
+				'<span class="wp-embed-playlist-badge__sub" style="font-weight:400;color:#93c5fd;">' + sub + '</span>' +
+				'</div>';
 		}
 
 		/**
@@ -323,16 +389,19 @@
 				return;
 			}
 
-			var wrapper = editor.dom.create(
-				'div',
-				{
-					class: 'wp-embed-preview-block',
-					'data-wp-embed-preview': '1',
-					'data-wp-embed-url': url,
-					contenteditable: 'false',
-				},
-				html
-			);
+			var isPlaylist = isYoutubePlaylistPreview( url, html );
+			var attrs = {
+				class: 'wp-embed-preview-block',
+				'data-wp-embed-preview': '1',
+				'data-wp-embed-url': url,
+				contenteditable: 'false',
+			};
+			if ( isPlaylist ) {
+				attrs['data-wp-embed-playlist'] = '1';
+			}
+
+			var innerHtml = isPlaylist ? ( buildPlaylistBadgeHtml() + html ) : html;
+			var wrapper = editor.dom.create( 'div', attrs, innerHtml );
 
 			paragraph.dataset.wpEmbedPreview = '1';
 			paragraph.replaceWith( wrapper );

@@ -1070,7 +1070,224 @@ img.alignnone {
 	color: #6ee7b7;
 }
 
+/* 9. Dark Mode: finestra Anteprima TinyMCE, menu editor e menu Anteprima di WordPress */
+body.mce-dark-mode-active .tox .tox-dialog__iframe.tox-dialog__iframe--opaque,
+body.mce-dark-mode-active .tox .tox-edit-area__iframe {
+	background: #222f3e !important;
+	background-color: #222f3e !important;
+}
 
+body.mce-dark-mode-active .tox-tinymce-aux .tox-menu,
+body.mce-dark-mode-active .tox-tinymce-aux .tox-tiered-menu,
+body.mce-dark-mode-active .tox-tinymce-aux .tox-pop__dialog {
+	background-color: #2b3b4e !important;
+	color: #f8fafc !important;
+	border-color: #3d4d63 !important;
+}
 
+body.mce-dark-mode-active .tox-tinymce-aux .tox-collection__item {
+	color: #f1f5f9 !important;
+}
 
+body.mce-dark-mode-active .tox-tinymce-aux .tox-collection__item--active,
+body.mce-dark-mode-active .tox-tinymce-aux .tox-collection__item:hover {
+	background-color: #3d4d63 !important;
+	color: #ffffff !important;
+}
+
+body.mce-dark-mode-active .components-modal__frame.block-library-classic__modal,
+body.mce-dark-mode-active .components-modal__frame.block-editor-freeform-modal,
+body.mce-dark-mode-active .components-modal__frame:has(.tox-tinymce) {
+	background-color: #1e293b !important;
+	color: #f1f5f9 !important;
+	border: 1px solid #334155 !important;
+}
+
+body.mce-dark-mode-active .components-modal__frame:has(.tox-tinymce) .components-modal__header {
+	background-color: #0f172a !important;
+	color: #f8fafc !important;
+	border-bottom-color: #334155 !important;
+}
+
+body.mce-dark-mode-active .components-modal__frame:has(.tox-tinymce) .components-modal__header-heading,
+body.mce-dark-mode-active .components-modal__frame:has(.tox-tinymce) .components-modal__header button.components-button.has-icon {
+	color: #f8fafc !important;
+}
+
+body.mce-dark-mode-active .mce-wp-preview-popover,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content,
+body.mce-dark-mode-active .components-popover[class*="editor-preview-dropdown"] {
+	--wp-components-color-background: #1e293b !important;
+	--wp-components-color-foreground: #f1f5f9 !important;
+}
+
+body.mce-dark-mode-active .mce-wp-preview-popover .components-popover__content,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover .components-popover__content,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content .components-popover__content,
+body.mce-dark-mode-active .components-popover[class*="editor-preview-dropdown"] .components-popover__content,
+body.mce-dark-mode-active .components-popover:has(.editor-preview-dropdown__popover-content, .editor-preview-dropdown__button-resize, .edit-post-header-preview-button__button-resize, [class*="preview-dropdown"], a[target^="wp-preview"], a[href*="preview=true"], a[href*="preview_id="], [role="menuitemradio"]) .components-popover__content {
+	--wp-components-color-background: #1e293b !important;
+	--wp-components-color-foreground: #f1f5f9 !important;
+	background: #1e293b !important;
+	background-color: #1e293b !important;
+	background-image: none !important;
+	color: #f1f5f9 !important;
+	border: 1px solid #334155 !important;
+	box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5) !important;
+}
+
+body.mce-dark-mode-active .mce-wp-preview-popover .components-popover__content > div,
+body.mce-dark-mode-active .mce-wp-preview-popover .components-dropdown-menu__menu,
+body.mce-dark-mode-active .mce-wp-preview-popover .components-menu-group,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content .components-popover__content > div,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content .components-dropdown-menu__menu,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content .components-menu-group,
+body.mce-dark-mode-active .components-popover[class*="editor-preview-dropdown"] .components-popover__content > div,
+body.mce-dark-mode-active .components-popover:has(.editor-preview-dropdown__popover-content, .editor-preview-dropdown__button-resize, .edit-post-header-preview-button__button-resize, [class*="preview-dropdown"], a[target^="wp-preview"], a[href*="preview=true"], a[href*="preview_id="], [role="menuitemradio"]) .components-menu-group {
+	background-color: transparent !important;
+	color: #f1f5f9 !important;
+}
+
+body.mce-dark-mode-active .mce-wp-preview-popover .components-menu-group__label,
+body.mce-dark-mode-active .mce-wp-preview-popover .components-menu-item__info,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover .components-menu-group__label,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content .components-menu-group__label,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content .components-menu-item__info,
+body.mce-dark-mode-active .components-popover[class*="editor-preview-dropdown"] .components-menu-group__label,
+body.mce-dark-mode-active .components-popover[class*="editor-preview-dropdown"] .components-menu-item__info,
+body.mce-dark-mode-active .components-popover:has(.editor-preview-dropdown__popover-content, .editor-preview-dropdown__button-resize, .edit-post-header-preview-button__button-resize, [class*="preview-dropdown"], a[target^="wp-preview"], a[href*="preview=true"], a[href*="preview_id="], [role="menuitemradio"]) .components-menu-group__label,
+body.mce-dark-mode-active .components-popover:has(.editor-preview-dropdown__popover-content, .editor-preview-dropdown__button-resize, .edit-post-header-preview-button__button-resize, [class*="preview-dropdown"], a[target^="wp-preview"], a[href*="preview=true"], a[href*="preview_id="], [role="menuitemradio"]) .components-menu-item__info {
+	color: #94a3b8 !important;
+}
+
+body.mce-dark-mode-active .mce-wp-preview-popover .components-menu-item__button,
+body.mce-dark-mode-active .mce-wp-preview-popover .components-menu-item__item,
+body.mce-dark-mode-active .mce-wp-preview-popover a.components-button,
+body.mce-dark-mode-active .mce-wp-preview-popover button.components-button,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover .components-menu-item__button,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content .components-menu-item__button,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content .components-menu-item__item,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content a.components-button,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content button.components-button,
+body.mce-dark-mode-active .components-popover[class*="editor-preview-dropdown"] .components-menu-item__button,
+body.mce-dark-mode-active .components-popover[class*="editor-preview-dropdown"] a.components-button,
+body.mce-dark-mode-active .components-popover[class*="editor-preview-dropdown"] button.components-button,
+body.mce-dark-mode-active .components-popover:has(.editor-preview-dropdown__popover-content, .editor-preview-dropdown__button-resize, .edit-post-header-preview-button__button-resize, [class*="preview-dropdown"], a[target^="wp-preview"], a[href*="preview=true"], a[href*="preview_id="], [role="menuitemradio"]) .components-menu-item__button,
+body.mce-dark-mode-active .components-popover:has(.editor-preview-dropdown__popover-content, .editor-preview-dropdown__button-resize, .edit-post-header-preview-button__button-resize, [class*="preview-dropdown"], a[target^="wp-preview"], a[href*="preview=true"], a[href*="preview_id="], [role="menuitemradio"]) .components-menu-item__item,
+body.mce-dark-mode-active .components-popover:has(.editor-preview-dropdown__popover-content, .editor-preview-dropdown__button-resize, .edit-post-header-preview-button__button-resize, [class*="preview-dropdown"], a[target^="wp-preview"], a[href*="preview=true"], a[href*="preview_id="], [role="menuitemradio"]) a.components-button,
+body.mce-dark-mode-active .components-popover:has(.editor-preview-dropdown__popover-content, .editor-preview-dropdown__button-resize, .edit-post-header-preview-button__button-resize, [class*="preview-dropdown"], a[target^="wp-preview"], a[href*="preview=true"], a[href*="preview_id="], [role="menuitemradio"]) button.components-button {
+	color: #f1f5f9 !important;
+	background-color: transparent !important;
+}
+
+body.mce-dark-mode-active .mce-wp-preview-popover .components-menu-item__button:hover,
+body.mce-dark-mode-active .mce-wp-preview-popover .components-menu-item__button:focus,
+body.mce-dark-mode-active .mce-wp-preview-popover a.components-button:hover,
+body.mce-dark-mode-active .mce-wp-preview-popover button.components-button:hover,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content .components-menu-item__button:hover,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content a.components-button:hover,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content button.components-button:hover,
+body.mce-dark-mode-active .components-popover[class*="editor-preview-dropdown"] .components-menu-item__button:hover,
+body.mce-dark-mode-active .components-popover:has(.editor-preview-dropdown__popover-content, .editor-preview-dropdown__button-resize, .edit-post-header-preview-button__button-resize, [class*="preview-dropdown"], a[target^="wp-preview"], a[href*="preview=true"], a[href*="preview_id="], [role="menuitemradio"]) .components-menu-item__button:hover,
+body.mce-dark-mode-active .components-popover:has(.editor-preview-dropdown__popover-content, .editor-preview-dropdown__button-resize, .edit-post-header-preview-button__button-resize, [class*="preview-dropdown"], a[target^="wp-preview"], a[href*="preview=true"], a[href*="preview_id="], [role="menuitemradio"]) a.components-button:hover,
+body.mce-dark-mode-active .components-popover:has(.editor-preview-dropdown__popover-content, .editor-preview-dropdown__button-resize, .edit-post-header-preview-button__button-resize, [class*="preview-dropdown"], a[target^="wp-preview"], a[href*="preview=true"], a[href*="preview_id="], [role="menuitemradio"]) button.components-button:hover {
+	background-color: #334155 !important;
+	color: #ffffff !important;
+}
+
+body.mce-dark-mode-active .mce-wp-preview-popover .components-menu-item__button:hover .components-menu-item__info,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content .components-menu-item__button:hover .components-menu-item__info,
+body.mce-dark-mode-active .components-popover:has(.editor-preview-dropdown__popover-content, [role="menuitemradio"]) .components-menu-item__button:hover .components-menu-item__info {
+	color: #cbd5e1 !important;
+}
+
+body.mce-dark-mode-active .mce-wp-preview-popover svg,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover svg,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content svg,
+body.mce-dark-mode-active .components-popover[class*="editor-preview-dropdown"] svg,
+body.mce-dark-mode-active .components-popover:has(.editor-preview-dropdown__popover-content, .editor-preview-dropdown__button-resize, .edit-post-header-preview-button__button-resize, [class*="preview-dropdown"], a[target^="wp-preview"], a[href*="preview=true"], a[href*="preview_id="], [role="menuitemradio"]) svg {
+	fill: currentColor !important;
+	color: inherit !important;
+}
+
+body.mce-dark-mode-active .mce-wp-preview-popover .components-menu-group + .components-menu-group,
+body.mce-dark-mode-active .components-popover.editor-preview-dropdown__popover-content .components-menu-group + .components-menu-group,
+body.mce-dark-mode-active .components-popover[class*="editor-preview-dropdown"] .components-menu-group + .components-menu-group,
+body.mce-dark-mode-active .components-popover:has(.editor-preview-dropdown__popover-content, .editor-preview-dropdown__button-resize, .edit-post-header-preview-button__button-resize, [class*="preview-dropdown"], a[target^="wp-preview"], a[href*="preview=true"], a[href*="preview_id="], [role="menuitemradio"]) .components-menu-group + .components-menu-group {
+	border-top-color: #334155 !important;
+}
+
+/* 10. Indicatori discreti blu scuro per playlist YouTube nell'editor Gutenberg e Blocco Classico inline */
+.wp-block-freeform .wp-embed-preview-block[data-wp-embed-playlist="1"],
+.mce-content-body .wp-embed-preview-block[data-wp-embed-playlist="1"],
+.wp-block-embed.mce-wp-block-playlist,
+.wp-block-embed:has(iframe[src*="list="], iframe[src*="videoseries"], iframe[src*="listType=playlist"]) {
+	border: 1px solid rgba(30, 64, 175, 0.35);
+	border-left: 3px solid #1d4ed8;
+	border-radius: 6px;
+	padding: 8px;
+	background: rgba(239, 246, 255, 0.35);
+}
+
+body.mce-dark-mode-active .wp-block-freeform .wp-embed-preview-block[data-wp-embed-playlist="1"],
+body.mce-dark-mode-active .wp-block-embed.mce-wp-block-playlist,
+body.mce-dark-mode-active .wp-block-embed:has(iframe[src*="list="], iframe[src*="videoseries"], iframe[src*="listType=playlist"]) {
+	border-color: rgba(30, 64, 175, 0.55);
+	background: rgba(15, 23, 42, 0.45);
+}
+
+.wp-block-embed.mce-wp-block-playlist::before,
+.wp-block-embed:has(iframe[src*="list="], iframe[src*="videoseries"], iframe[src*="listType=playlist"])::before {
+	content: "☰ Playlist YouTube";
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0 0 8px 0;
+	padding: 4px 10px;
+	border-radius: 6px;
+	border: 1px solid rgba(30, 64, 175, 0.45);
+	border-left: 3px solid #1d4ed8;
+	background: #0f172a;
+	color: #e2e8f0;
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+	font-size: 12px;
+	line-height: 1.35;
+	font-weight: 600;
+}
+
+.wp-block-freeform .wp-embed-playlist-badge,
+.wp-block-freeform .mce-yt-editor-playlist-badge,
+.mce-content-body .wp-embed-playlist-badge,
+.mce-content-body .mce-yt-editor-playlist-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0 0 8px 0;
+	padding: 4px 10px;
+	border-radius: 6px;
+	border: 1px solid rgba(30, 64, 175, 0.45);
+	border-left: 3px solid #1d4ed8;
+	background: #0f172a;
+	color: #e2e8f0;
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+	font-size: 12px;
+	line-height: 1.35;
+	font-weight: 600;
+	user-select: none;
+}
+
+.wp-block-freeform .mce-preview-object[data-mce-p-src*="list="],
+.wp-block-freeform .mce-preview-object[data-mce-p-src*="videoseries"],
+.wp-block-freeform .mce-preview-object[data-mce-p-src*="listType=playlist"],
+.wp-block-freeform .mce-preview-object[data-mce-yt-playlist="1"] {
+	position: relative;
+	display: inline-flex;
+	flex-direction: column;
+	align-items: flex-start;
+	border: 1px solid rgba(30, 64, 175, 0.45) !important;
+	border-left: 3px solid #1d4ed8 !important;
+	border-radius: 6px;
+	padding: 6px;
+}
 
