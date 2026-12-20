@@ -69,6 +69,28 @@ final class MCE_Frontend_Captions {
 		return 0 === strpos( strtolower( (string) $locale ), 'it' );
 	}
 
+	/**
+	 * Lingua forzata dal filtro `mce_frontend_language` ('it' | 'en'), oppure stringa vuota.
+	 * Se vuota, il front-end usa la lingua del browser del visitatore.
+	 */
+	private function get_forced_lang(): string {
+		$forced = apply_filters( 'mce_frontend_language', '' );
+		$forced = is_string( $forced ) ? strtolower( substr( trim( $forced ), 0, 2 ) ) : '';
+		return in_array( $forced, array( 'it', 'en' ), true ) ? $forced : '';
+	}
+
+	/**
+	 * Normalizza la lingua richiesta dal front-end a 'it' | 'en'.
+	 * Se il valore non è valido usa la lingua del sito come ripiego.
+	 */
+	private function normalize_lang( string $raw = '' ): string {
+		$raw = strtolower( substr( trim( $raw ), 0, 2 ) );
+		if ( in_array( $raw, array( 'it', 'en' ), true ) ) {
+			return $raw;
+		}
+		return $this->is_italian_locale() ? 'it' : 'en';
+	}
+
 	private function enqueue_captions_script(): void {
 		if ( $this->captions_script_enqueued ) {
 			return;
@@ -90,6 +112,7 @@ final class MCE_Frontend_Captions {
 				'captionsEnabled' => $this->is_enabled(),
 				'playlistBadge'   => $this->is_playlist_badge_enabled(),
 				'isItalian'       => $this->is_italian_locale(),
+				'forceLang'       => $this->get_forced_lang(),
 				'ajaxUrl'         => admin_url( 'admin-ajax.php' ),
 				'playlistRestUrl' => rest_url( 'mce/v1/yt-playlist' ),
 			)
@@ -124,6 +147,10 @@ final class MCE_Frontend_Captions {
 				'callback'            => array( $this, 'handle_playlist_rest_request' ),
 				'permission_callback' => '__return_true',
 				'args'                => array(
+					'lang'    => array(
+						'required'          => false,
+						'sanitize_callback' => 'sanitize_text_field',
+					),
 					'list'    => array(
 						'required'          => false,
 						'sanitize_callback' => 'sanitize_text_field',
@@ -283,17 +310,17 @@ final class MCE_Frontend_Captions {
 	 * Scarica la pagina pubblica YouTube (`/playlist?list=...` oppure fallback `/watch?v=...&list=...`)
 	 * per ottenere i video della playlist in ordine esatto con titolo.
 	 */
-	private function fetch_playlist_from_yt_page( string $list_id, string $video_id = '' ): array {
+	private function fetch_playlist_from_yt_page( string $list_id, string $video_id = '', string $lang = 'en' ): array {
 		$candidate_urls = array(
-			'https://www.youtube.com/playlist?list=' . rawurlencode( $list_id ),
+			'https://www.youtube.com/playlist?list=' . rawurlencode( $list_id ) . '&hl=' . rawurlencode( $lang ),
 		);
 		if ( preg_match( '/^[a-zA-Z0-9_-]{11}$/', $video_id ) ) {
-			$candidate_urls[] = 'https://www.youtube.com/watch?v=' . rawurlencode( $video_id ) . '&list=' . rawurlencode( $list_id );
+			$candidate_urls[] = 'https://www.youtube.com/watch?v=' . rawurlencode( $video_id ) . '&list=' . rawurlencode( $list_id ) . '&hl=' . rawurlencode( $lang );
 		}
 
 		$headers = array(
 			'User-Agent'      => 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-			'Accept-Language' => $this->is_italian_locale() ? 'it-IT,it;q=0.9,en;q=0.8' : 'en-US,en;q=0.9',
+			'Accept-Language' => ( 'it' === $lang ) ? 'it-IT,it;q=0.9,en;q=0.5' : 'en-US,en;q=0.9',
 			'Cookie'          => 'CONSENT=YES+cb.20210328-17-p0.en+FX+999; SOCS=CAISNQgDEitib3FfaWRlbnRpdHlfZnJvbnRlbmRfdWlzZXJ2ZXJfMjAyMzA4MjkuMDdfcDEYAiABGgYIgOu_pwY',
 		);
 
@@ -339,7 +366,7 @@ final class MCE_Frontend_Captions {
 
 		foreach ( $items as $it ) {
 			if ( ! empty( $it['id'] ) && ! empty( $it['title'] ) ) {
-				set_transient( 'mce_yt_vid_title_' . $it['id'], $it['title'], DAY_IN_SECONDS );
+				set_transient( $this->title_cache_key( $it['id'], $lang ), $it['title'], DAY_IN_SECONDS );
 			}
 		}
 
@@ -349,7 +376,7 @@ final class MCE_Frontend_Captions {
 	/**
 	 * Fallback: scarica il feed RSS ufficiale della playlist (fino a 15 video).
 	 */
-	private function fetch_playlist_from_rss( string $list_id ): array {
+	private function fetch_playlist_from_rss( string $list_id, string $lang = 'en' ): array {
 		$feed_url = 'https://www.youtube.com/feeds/videos.xml?playlist_id=' . rawurlencode( $list_id );
 		$response = wp_remote_get(
 			$feed_url,
@@ -390,7 +417,7 @@ final class MCE_Frontend_Captions {
 							'title' => $vtitle,
 						);
 						if ( '' !== $vtitle ) {
-							set_transient( 'mce_yt_vid_title_' . $vid, $vtitle, DAY_IN_SECONDS );
+							set_transient( $this->title_cache_key( $vid, $lang ), $vtitle, DAY_IN_SECONDS );
 						}
 					}
 				}
@@ -401,6 +428,13 @@ final class MCE_Frontend_Captions {
 	}
 
 	/**
+	 * Chiave transient del titolo di un video, separata per lingua (it/en).
+	 */
+	private function title_cache_key( string $video_id, string $lang ): string {
+		return 'mce_yt_vid_title_' . $lang . '_' . $video_id;
+	}
+
+	/**
 	 * Restituisce i metadati (ID e titoli) di una playlist YouTube con caching transient.
 	 */
 	public function handle_playlist_rest_request( WP_REST_Request $request ): WP_REST_Response {
@@ -408,7 +442,8 @@ final class MCE_Frontend_Captions {
 		$raw_v         = (string) $request->get_param( 'v' );
 		$raw_ids       = (string) $request->get_param( 'ids' );
 		$force_refresh = ! empty( $request->get_param( 'refresh' ) );
-		return new WP_REST_Response( $this->build_playlist_payload( $raw_list, $raw_ids, $force_refresh, $raw_v ), 200 );
+		$raw_lang      = (string) $request->get_param( 'lang' );
+		return new WP_REST_Response( $this->build_playlist_payload( $raw_list, $raw_ids, $force_refresh, $raw_v, $raw_lang ), 200 );
 	}
 
 	/**
@@ -420,10 +455,12 @@ final class MCE_Frontend_Captions {
 		$raw_v         = isset( $_GET['v'] ) ? sanitize_text_field( wp_unslash( (string) $_GET['v'] ) ) : '';
 		$raw_ids       = isset( $_GET['ids'] ) ? sanitize_text_field( wp_unslash( (string) $_GET['ids'] ) ) : '';
 		$force_refresh = isset( $_GET['refresh'] ) && '1' === (string) $_GET['refresh'];
-		wp_send_json( $this->build_playlist_payload( $raw_list, $raw_ids, $force_refresh, $raw_v ), 200 );
+		$raw_lang      = isset( $_GET['lang'] ) ? sanitize_text_field( wp_unslash( (string) $_GET['lang'] ) ) : '';
+		wp_send_json( $this->build_playlist_payload( $raw_list, $raw_ids, $force_refresh, $raw_v, $raw_lang ), 200 );
 	}
 
-	private function build_playlist_payload( string $raw_list, string $raw_ids, bool $force_refresh = false, string $raw_v = '' ): array {
+	private function build_playlist_payload( string $raw_list, string $raw_ids, bool $force_refresh = false, string $raw_v = '', string $raw_lang = '' ): array {
+		$lang = $this->normalize_lang( $raw_lang );
 		$list_id = '';
 		if ( '' !== $raw_list && preg_match( '/^[a-zA-Z0-9_-]{10,64}$/', $raw_list ) ) {
 			$list_id = $raw_list;
@@ -451,7 +488,7 @@ final class MCE_Frontend_Captions {
 		$titles = array();
 
 		if ( '' !== $list_id ) {
-			$pl_cache_key = 'mce_yt_pl_full_v3_' . md5( $list_id . ( $this->is_italian_locale() ? '_it' : '_en' ) );
+			$pl_cache_key = 'mce_yt_pl_full_v4_' . md5( $list_id . '_' . $lang );
 			if ( $force_refresh ) {
 				delete_transient( $pl_cache_key );
 			}
@@ -460,9 +497,9 @@ final class MCE_Frontend_Captions {
 			if ( is_array( $cached_items ) && ! empty( $cached_items ) ) {
 				$items = $cached_items;
 			} else {
-				$items = $this->fetch_playlist_from_yt_page( $list_id, $video_id );
+				$items = $this->fetch_playlist_from_yt_page( $list_id, $video_id, $lang );
 				if ( empty( $items ) ) {
-					$items = $this->fetch_playlist_from_rss( $list_id );
+					$items = $this->fetch_playlist_from_rss( $list_id, $lang );
 				}
 				if ( ! empty( $items ) ) {
 					set_transient( $pl_cache_key, $items, 6 * HOUR_IN_SECONDS );
@@ -482,7 +519,7 @@ final class MCE_Frontend_Captions {
 			if ( isset( $titles[ $vid ] ) && '' !== $titles[ $vid ] ) {
 				continue;
 			}
-			$title_cache_key = 'mce_yt_vid_title_' . $vid;
+			$title_cache_key = $this->title_cache_key( $vid, $lang );
 			if ( $force_refresh ) {
 				delete_transient( $title_cache_key );
 			}
@@ -502,6 +539,9 @@ final class MCE_Frontend_Captions {
 				$oembed_url,
 				array(
 					'timeout' => 2.5,
+					'headers' => array(
+						'Accept-Language' => ( 'it' === $lang ) ? 'it-IT,it;q=0.9,en;q=0.5' : 'en-US,en;q=0.9',
+					),
 				)
 			);
 			if ( ! is_wp_error( $resp ) && 200 === (int) wp_remote_retrieve_response_code( $resp ) ) {

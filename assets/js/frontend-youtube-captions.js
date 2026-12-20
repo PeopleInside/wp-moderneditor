@@ -20,9 +20,37 @@
 	var cfg = window.mceYtFrontend || {};
 	var CAPTIONS_ENABLED = cfg.captionsEnabled !== false;
 	var PLAYLIST_BADGE_ENABLED = cfg.playlistBadge !== false;
-	var IS_ITALIAN = cfg.isItalian !== undefined
-		? !! cfg.isItalian
-		: ( ( document.documentElement.lang || navigator.language || '' ).toLowerCase().indexOf( 'it' ) === 0 );
+	/**
+	 * Lingua dell'interfaccia front-end ('it' | 'en').
+	 * Priorità: 1) lingua forzata dal filtro PHP `mce_frontend_language`;
+	 * 2) lingua del browser del visitatore (prima lingua preferita tra italiano/inglese);
+	 * 3) lingua del sito (WordPress) come ripiego quando il browser usa un'altra lingua.
+	 */
+	function detectLang() {
+		if ( cfg.forceLang === 'it' || cfg.forceLang === 'en' ) {
+			return cfg.forceLang;
+		}
+		var prefs = [];
+		try {
+			if ( navigator.languages && navigator.languages.length ) {
+				prefs = [].slice.call( navigator.languages );
+			} else if ( navigator.language ) {
+				prefs = [ navigator.language ];
+			}
+		} catch ( e ) {}
+		for ( var i = 0; i < prefs.length; i++ ) {
+			var base = String( prefs[ i ] || '' ).toLowerCase().split( /[-_]/ )[ 0 ];
+			if ( base === 'it' || base === 'en' ) {
+				return base;
+			}
+		}
+		if ( cfg.isItalian !== undefined ) {
+			return cfg.isItalian ? 'it' : 'en';
+		}
+		return ( document.documentElement.lang || '' ).toLowerCase().indexOf( 'it' ) === 0 ? 'it' : 'en';
+	}
+	var LANG = detectLang();
+	var IS_ITALIAN = LANG === 'it';
 	var AJAX_URL = cfg.ajaxUrl || '';
 	var REST_URL = cfg.playlistRestUrl || '';
 
@@ -702,6 +730,18 @@
 		var countEl = badge.querySelector( '.mce-yt-playlist-badge__count' );
 		var menuEl = badge.querySelector( '.mce-yt-playlist-menu' );
 
+		// Il badge può arrivare già renderizzato dal server (e dalla page cache) nella lingua del sito:
+		// riallinea le etichette alla lingua effettiva del visitatore.
+		var badgeLabel = IS_ITALIAN ? 'Playlist YouTube — mostra video' : 'YouTube Playlist — show videos';
+		var badgeMenuLabel = IS_ITALIAN ? 'Video nella playlist' : 'Videos in playlist';
+		if ( toggleBtn ) {
+			toggleBtn.setAttribute( 'aria-label', badgeLabel );
+			toggleBtn.setAttribute( 'title', badgeLabel );
+		}
+		if ( menuEl ) {
+			menuEl.setAttribute( 'aria-label', badgeMenuLabel );
+		}
+
 		var state = {
 			iframe: iframe,
 			container: container,
@@ -894,6 +934,7 @@
 			if ( forceRefresh ) {
 				qs.push( 'refresh=1' );
 			}
+			qs.push( 'lang=' + encodeURIComponent( LANG ) );
 			var queryStr = qs.join( '&' );
 
 			var requestEndpoint = function ( url ) {
@@ -1057,6 +1098,8 @@
 			prevBtn.type = 'button';
 			prevBtn.className = 'mce-yt-playlist-navbtn';
 			prevBtn.textContent = IS_ITALIAN ? '‹ Prec' : '‹ Prev';
+			prevBtn.setAttribute( 'aria-label', IS_ITALIAN ? 'Video precedente' : 'Previous video' );
+			prevBtn.setAttribute( 'title', IS_ITALIAN ? 'Video precedente' : 'Previous video' );
 			prevBtn.disabled = state.currentIndex <= 0;
 			prevBtn.addEventListener( 'click', function ( ev ) {
 				ev.stopPropagation();
@@ -1072,6 +1115,8 @@
 			nextBtn.type = 'button';
 			nextBtn.className = 'mce-yt-playlist-navbtn';
 			nextBtn.textContent = IS_ITALIAN ? 'Succ ›' : 'Next ›';
+			nextBtn.setAttribute( 'aria-label', IS_ITALIAN ? 'Video successivo' : 'Next video' );
+			nextBtn.setAttribute( 'title', IS_ITALIAN ? 'Video successivo' : 'Next video' );
 			nextBtn.disabled = total > 0 && state.currentIndex >= total - 1;
 			nextBtn.addEventListener( 'click', function ( ev ) {
 				ev.stopPropagation();
