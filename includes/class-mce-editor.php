@@ -108,6 +108,7 @@ class MCE_Editor {
 		// Priorità 110: dopo WP Dark Mode (10) e dopo il nostro TinyMCE (100).
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_wp_dark_mode_compat' ), 110 );
 		add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_modern_tinymce' ), 100 );
+		add_action( 'admin_enqueue_scripts', array( $this, 'sync_wp_dark_mode_block_editor' ), 110 );
 		add_action( 'enqueue_block_assets', array( $this, 'enqueue_block_canvas_styles' ), 100 );
 
 		add_filter( 'wp_default_editor', array( $this, 'filter_default_editor' ), 10, 1 );
@@ -349,6 +350,105 @@ class MCE_Editor {
 			'if(window.tinymce && !window.tinymce.editors){Object.defineProperty(window.tinymce,"editors",{configurable:true,get:function(){return window.tinymce.get();}});}',
 			'after'
 		);
+	}
+
+	/**
+	 * Fa funzionare l'interruttore Light/Dark di WP Dark Mode nell'editor a blocchi.
+	 *
+	 * In Gutenberg WP Dark Mode non carica lo script che gestisce l'interruttore
+	 * della barra di amministrazione e usa solo i temi del proprio menu editor
+	 * (localStorage "wp_dark_mode_gb"). Qui colleghiamo le due cose.
+	 */
+	public function sync_wp_dark_mode_block_editor(): void {
+		$screen = get_current_screen();
+		if ( ! $screen || ! $screen->is_block_editor() || ! wp_script_is( 'wp-dark-mode-common', 'enqueued' ) ) {
+			return;
+		}
+
+		$script = <<<'JS'
+( function () {
+	var config = window.wp_dark_mode_admin_json;
+	var options = config && config.options;
+	if ( ! options || ! options.admin_enabled || ! options.admin_enabled_block_editor ) {
+		return;
+	}
+
+	var root   = document.documentElement;
+	var themes = [ 'darkmode', 'chathams', 'pumpkin', 'mustard', 'concord' ];
+
+	function read( key ) {
+		try { return localStorage.getItem( key ); } catch ( e ) { return null; }
+	}
+	function write( key, value ) {
+		try { localStorage.setItem( key, value ); } catch ( e ) {}
+	}
+	function isDarkNow() {
+		return themes.some( function ( t ) {
+			return root.classList.contains( 'wp-dark-mode-theme-' + t );
+		} );
+	}
+	function apply( dark ) {
+		var current = read( 'wp_dark_mode_gb' );
+		if ( themes.indexOf( current ) > -1 ) {
+			write( 'mce_wp_dark_mode_last_theme', current );
+		}
+		var last  = read( 'mce_wp_dark_mode_last_theme' );
+		var theme = dark ? ( themes.indexOf( last ) > -1 ? last : 'darkmode' ) : 'default';
+
+		write( 'wp_dark_mode_gb', theme );
+		themes.concat( 'default' ).forEach( function ( t ) {
+			root.classList.remove( 'wp-dark-mode-theme-' + t );
+		} );
+		root.classList.add( 'wp-dark-mode-theme-' + theme );
+
+		var toggle = document.querySelector( '.wp-dark-mode-admin-bar-switch .switch' );
+		if ( toggle ) {
+			toggle.classList.toggle( 'active', dark );
+		}
+	}
+
+	var saved = document.cookie.match( /(?:^|;)\s*wp-dark-mode-admin\s*=\s*(true|false)/ );
+	if ( saved ) {
+		apply( 'true' === saved[1] );
+	}
+
+	document.addEventListener( 'click', function ( event ) {
+		if ( ! event.target.closest( '.wp-dark-mode-admin-bar-switch' ) ) {
+			return;
+		}
+		var dark = ! isDarkNow();
+		apply( dark );
+		// Stesso cookie usato da WP Dark Mode nel resto della bacheca.
+		var expires = new Date( Date.now() + 365 * 24 * 60 * 60 * 1000 ).toUTCString();
+		document.cookie = 'wp-dark-mode-admin=' + dark + ';expires=' + expires + ';path=/';
+	} );
+}() );
+JS;
+
+		wp_add_inline_script( 'wp-dark-mode-common', $script, 'after' );
+
+		// La barra in basso dell'editor non è coperta dai temi di WP Dark Mode.
+		$colors = array(
+			'darkmode' => '#1b2836',
+			'chathams' => '#171717',
+			'pumpkin'  => '#1e1d19',
+			'mustard'  => '#151819',
+			'concord'  => '#171717',
+		);
+		$css = '';
+		foreach ( $colors as $theme => $color ) {
+			$footer = "html.wp-dark-mode-theme-{$theme} .interface-interface-skeleton__footer";
+			$css   .= "{$footer},{$footer} *{background-color:{$color}!important;color:#fff!important;}";
+		}
+
+		// I temi scuri danno uno sfondo pieno anche agli strati trasparenti che
+		// Gutenberg stende sopra l'area di scrittura, nascondendo il testo.
+		// L'ID serve a superare la specificità delle regole di WP Dark Mode.
+		$css .= '#editor .block-editor-iframe__scale-container > div[tabindex],'
+			. '#editor .block-editor-writing-flow__canvas-stop *'
+			. '{background:transparent!important;}';
+
+		wp_add_inline_style( 'wp-dark-mode-admin-common', $css );
 	}
 
 	/**
