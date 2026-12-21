@@ -4,7 +4,7 @@ Tags: tinymce, classic editor, gutenberg, dark mode, wysiwyg, editor
 Requires at least: 6.0
 Tested up to: 7.1.4
 Requires PHP: 7.4
-Stable tag: 1.5.3
+Stable tag: 1.5.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,11 @@ This software is provided "AS IS", without any warranty. While it has been teste
 You use this software entirely at your own risk. The authors and contributors are not liable for any damages, data loss, or unexpected behavior resulting from its use, modification, or distribution. Always review and test the code independently before deploying it in critical or production environments.
 
 == Changelog ==
+
+= 1.5.4 =
+* Fix: WP Dark Mode's Light/Dark switch in the admin bar now works inside the block editor (Gutenberg), without reloading, and the editor opens in the saved mode. Requires admin dark mode and "Block Editor Dark Mode" to be enabled in WP Dark Mode.
+* Fix: with a WP Dark Mode theme active, the title and content of the block editor are no longer hidden behind an opaque layer.
+* Fix: the bottom bar of the block editor is now dark too.
 
 = 1.5.3 =
 * Fix: WP Dark Mode's admin dark mode is now applied to the whole post/page edit screen when Modern Classic Editor is in use. WP Dark Mode assumed these screens were Gutenberg and did not load its admin script, so only the editor stayed dark. The block editor is not affected.
