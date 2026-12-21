@@ -105,6 +105,8 @@ class MCE_Editor {
 		// classico sia per i blocchi "Editor classico" (core/freeform) in Gutenberg.
 		// Priorità alta (100) per essere certi di girare DOPO eventuali enqueue di temi/plugin.
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_modern_tinymce' ), 100 );
+		// Priorità 110: dopo WP Dark Mode (10) e dopo il nostro TinyMCE (100).
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_wp_dark_mode_compat' ), 110 );
 		add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_modern_tinymce' ), 100 );
 		add_action( 'enqueue_block_assets', array( $this, 'enqueue_block_canvas_styles' ), 100 );
 
@@ -306,6 +308,46 @@ class MCE_Editor {
 				'languageUrl'           => $language_url,
 				'enableImageAlignment'  => (bool) ( $settings['enable_image_alignment'] ?? true ),
 			)
+		);
+	}
+
+	/**
+	 * Compatibilità con WP Dark Mode.
+	 *
+	 * WP Dark Mode considera post.php e post-new.php come pagine Gutenberg
+	 * (a meno che non siano attivi i plugin "Classic Editor" o TinyMCE
+	 * Advanced) e quindi non vi carica il proprio script per il backend.
+	 * Quando la schermata usa l'editor classico lo carichiamo noi.
+	 */
+	public function enqueue_wp_dark_mode_compat( string $hook = '' ): void {
+		if ( ! in_array( $hook, array( 'post.php', 'post-new.php' ), true ) ) {
+			return;
+		}
+
+		// Agisce solo se WP Dark Mode è attivo in questa pagina.
+		if ( ! defined( 'WP_DARK_MODE_ASSETS' ) || ! wp_script_is( 'wp-dark-mode-common', 'enqueued' ) ) {
+			return;
+		}
+
+		// Nell'editor a blocchi lasciamo il comportamento originale.
+		$screen = get_current_screen();
+		if ( ! $screen || $screen->is_block_editor() ) {
+			return;
+		}
+
+		wp_enqueue_script(
+			'wp-dark-mode-dark-mode',
+			WP_DARK_MODE_ASSETS . 'js/admin-dark-mode.min.js',
+			array(),
+			defined( 'WP_DARK_MODE_VERSION' ) ? WP_DARK_MODE_VERSION : MCE_PLUGIN_VERSION,
+			false // in head, come fa WP Dark Mode nelle altre pagine.
+		);
+
+		// WP Dark Mode usa tinymce.editors, rimosso nelle versioni recenti di TinyMCE.
+		wp_add_inline_script(
+			'mce-modern-tinymce',
+			'if(window.tinymce && !window.tinymce.editors){Object.defineProperty(window.tinymce,"editors",{configurable:true,get:function(){return window.tinymce.get();}});}',
+			'after'
 		);
 	}
 
