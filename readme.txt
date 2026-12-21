@@ -4,7 +4,7 @@ Tags: tinymce, classic editor, gutenberg, dark mode, wysiwyg, editor
 Requires at least: 6.0
 Tested up to: 7.1.4
 Requires PHP: 7.4
-Stable tag: 1.5.2
+Stable tag: 1.5.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,10 @@ This software is provided "AS IS", without any warranty. While it has been teste
 You use this software entirely at your own risk. The authors and contributors are not liable for any damages, data loss, or unexpected behavior resulting from its use, modification, or distribution. Always review and test the code independently before deploying it in critical or production environments.
 
 == Changelog ==
+
+= 1.5.3 =
+* Fix: WP Dark Mode's admin dark mode is now applied to the whole post/page edit screen when Modern Classic Editor is in use. WP Dark Mode assumed these screens were Gutenberg and did not load its admin script, so only the editor stayed dark. The block editor is not affected.
+* Fix: added a `tinymce.editors` compatibility property (removed in recent TinyMCE versions) on classic edit screens where WP Dark Mode is active, preventing a JavaScript error when toggling dark mode.
 
 = 1.5.2 =
 * Fix: the front-end YouTube playlist menu (previous/next buttons, video titles, labels) now follows the visitor's browser language (Italian or English) instead of always using the site language. If the browser uses neither, the site language is used as fallback; the new `mce_frontend_language` filter can force `it` or `en`.
